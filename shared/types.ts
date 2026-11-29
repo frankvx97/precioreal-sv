@@ -84,10 +84,12 @@ export interface MarketMatch {
   score: number;
 }
 
+export type DiscoveryStep = 'signals' | 'market' | 'archive';
+
 export type JobStepStatus = 'pending' | 'running' | 'done' | 'error' | 'skipped';
 
 export interface JobStep {
-  key: string;
+  key: DiscoveryStep;
   label: string;
   status: JobStepStatus;
   done?: number;

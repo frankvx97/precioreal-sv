@@ -105,6 +105,8 @@ export async function tokenSnapshots(url: string, tokens: string[], fromStr: str
     ['from', fromStr],
     ['filter', 'statuscode:200'],
     ['filter', `urlkey:.*(${tokens.join('|')}).*`],
+    // Search / listing pages also contain the code but show other products' prices.
+    ['filter', '!urlkey:.*(search|busqueda|buscar|categor|[?&](q|query|ft|site_search_keyword)=).*'],
   ];
   const fields: [string, string][] = [
     ['output', 'json'],
@@ -173,7 +175,8 @@ export async function listSnapshots(
       rows.push(...(await tokenSnapshots(url, tokens, fromStr, onStatus)));
     } catch (e) {
       console.warn('token lookup failed', (e as Error).message);
-      if (exactErr) throw exactErr;
+      // Nothing found and part of the lookup failed: we can't claim there are no captures.
+      if (exactErr || !rows.length) throw exactErr ?? new Error(`Internet Archive no respondió: ${(e as Error).message}`);
     }
   } else if (exactErr) throw exactErr;
 

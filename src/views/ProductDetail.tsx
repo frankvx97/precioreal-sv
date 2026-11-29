@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
 import { marketInsights, signalInsights } from '../../shared/insights';
 import { externalLinks } from '../../shared/model';
-import type { AlertType, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
+import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
 import { Empty, Icon, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE, VerdictChip } from '../components/bits';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
@@ -215,7 +215,7 @@ function jobProgress(job: ProductJob): number {
   return parts.reduce((a, b) => a + b, 0) / Math.max(1, parts.length);
 }
 
-function JobPanel({ job, onRetry }: { job: ProductJob; onRetry: (steps: ('signals' | 'market' | 'archive')[]) => Promise<void> }) {
+function JobPanel({ job, onRetry }: { job: ProductJob; onRetry: (steps: DiscoveryStep[]) => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const failed = job.steps.filter((s) => s.status === 'error');
   if (job.status !== 'running' && !failed.length) return null;
@@ -247,7 +247,7 @@ function JobPanel({ job, onRetry }: { job: ProductJob; onRetry: (steps: ('signal
           onClick={async () => {
             setBusy(true);
             try {
-              await onRetry(failed.map((s) => s.key as 'signals' | 'market' | 'archive'));
+              await onRetry(failed.map((s) => s.key));
             } catch (e) {
               toast((e as Error).message, 'err');
             } finally {
@@ -476,33 +476,11 @@ function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: 
             />
           ))}
       </ul>
-      <TimedProgress
-        active={busy}
-        expectedMs={20000}
-        stages={['Consultando Internet Archive…', 'Descargando capturas…', 'Leyendo precios pasados…']}
-      />
-      {detail.job?.status === 'running' ? null : p.listings.some((l) => ['pending', 'running', 'error'].includes(l.backfill?.status)) ? (
+      {detail.job?.status !== 'running' && (
         <button
           className="btn btn-ghost sm"
           disabled={busy}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              onChange(await api.backfillNow(p.id));
-            } catch (e) {
-              toast((e as Error).message, 'err');
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          {busy ? <Spinner label="Importando historial…" /> : 'Importar historial ahora'}
-        </button>
-      ) : (
-        <button
-          className="btn btn-ghost sm"
-          disabled={busy}
-          title="Vuelve a consultar Internet Archive (por enlace, SKU y modelo)"
+          title="Vuelve a consultar Internet Archive (por enlace, SKU y modelo) para todas las tiendas"
           onClick={async () => {
             setBusy(true);
             try {

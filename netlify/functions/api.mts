@@ -181,7 +181,9 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     await recomputeSummary(p);
     if (Array.isArray(b.alerts)) for (const a of b.alerts) p.alerts.push(buildAlert(a, p.summary?.bestPrice ?? null));
     await saveProduct(p);
-    if (u) await kickDiscovery(p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
+    // If a discovery run is already going, leave it alone: the new store's history stays "pending" and the
+    // daily cron imports it.
+    if (u && !jobIsLive(await getJob(p.id))) await kickDiscovery(p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
     return json(p, 201);
   }
 

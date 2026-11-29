@@ -1,4 +1,4 @@
-// Usage: node --experimental-strip-types scripts/probe-wayback.ts <url> [maxSnapshots] [title]
+// Usage: npx tsx scripts/probe-wayback.ts <url> [maxSnapshots] [title]
 import { adapterFor } from '../server/stores';
 import { archiveTokens, fetchSnapshot, listSnapshots } from '../server/wayback';
 

@@ -208,10 +208,15 @@ export async function scrapeUrl(url: string): Promise<ScrapeResult> {
       }
     }
     if ((!x || x.price == null) && adapter.parseHtml) {
-      const html = await fetchPage(url, adapter.honestUA);
-      const fromHtml = adapter.parseHtml(html, url);
-      x = x ? { ...merge(x, fromHtml), signals: x.signals ?? fromHtml.signals } : fromHtml;
-      if (x.image) x.image = absUrl(x.image, url);
+      try {
+        const html = await fetchPage(url, adapter.honestUA);
+        const fromHtml = adapter.parseHtml(html, url);
+        x = x ? { ...merge(x, fromHtml), signals: x.signals ?? fromHtml.signals } : fromHtml;
+        if (x.image) x.image = absUrl(x.image, url);
+      } catch (e) {
+        // The API already answered (e.g. Siman out of stock, page behind Incapsula): keep what it gave us.
+        if (!x) throw e;
+      }
     }
     if (!x && apiError) throw apiError;
     if (!x || (x.price == null && x.inStock !== false)) {

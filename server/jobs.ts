@@ -1,9 +1,9 @@
-import type { JobStep, MarketScan, Product, ProductJob } from '../shared/types';
+import type { DiscoveryStep, JobStep, MarketScan, Product, ProductJob } from '../shared/types';
 import { db, getProduct, saveProduct } from './db';
 import { imageLastModified, mergeSignals } from './signals';
 import { backfillProduct, recomputeSummary } from './tracker';
 
-export type DiscoveryStep = 'signals' | 'market' | 'archive';
+export type { DiscoveryStep };
 export const ALL_STEPS: DiscoveryStep[] = ['signals', 'market', 'archive'];
 
 const LABELS: Record<DiscoveryStep, string> = {
@@ -22,8 +22,12 @@ export async function deleteJobData(productId: string) {
   await Promise.all([db().meta.del(jobKey(productId)), db().meta.del(scanKey(productId))]);
 }
 
-/** A job is considered dead if it hasn't reported anything for this long (background function was killed). */
-const STALE_MS = 3 * 60_000;
+/**
+ * A job is considered dead if it hasn't reported anything for this long (background function was killed or
+ * never started). Running jobs write a heartbeat every HEARTBEAT_MS, even while waiting on a slow request.
+ */
+const STALE_MS = 2 * 60_000;
+const HEARTBEAT_MS = 30_000;
 export const jobIsLive = (j: ProductJob | null | undefined) =>
   !!j && j.status === 'running' && Date.now() - Date.parse(j.updatedAt) < STALE_MS;
 
@@ -44,32 +48,40 @@ export async function queueJob(productId: string, steps: DiscoveryStep[]): Promi
 /** Keeps the job record in sync, throttling writes for chatty progress updates. */
 class JobTracker {
   private lastWrite = 0;
-  private pending: Promise<void> | null = null;
-  constructor(public job: ProductJob) {}
+  /** Writes are chained so a slow early write can never overwrite a newer one. */
+  private chain: Promise<void> = Promise.resolve();
+  private heartbeat: ReturnType<typeof setInterval>;
+  constructor(public job: ProductJob) {
+    this.heartbeat = setInterval(() => void this.flush(), HEARTBEAT_MS);
+  }
 
-  step(key: string): JobStep | undefined {
+  step(key: DiscoveryStep): JobStep | undefined {
     return this.job.steps.find((s) => s.key === key);
   }
 
-  async update(key: string, patch: Partial<JobStep>, force = false) {
+  async update(key: DiscoveryStep, patch: Partial<JobStep>, force = false) {
     const s = this.step(key);
     if (!s) return;
     Object.assign(s, patch);
-    this.job.updatedAt = new Date().toISOString();
     if (!force && Date.now() - this.lastWrite < 1_500) return;
     await this.flush();
   }
 
-  async flush() {
+  flush(): Promise<void> {
     this.lastWrite = Date.now();
-    this.job.updatedAt = new Date().toISOString();
-    const w = db().meta.set(jobKey(this.job.productId), this.job);
-    this.pending = w;
-    await w;
+    this.chain = this.chain.then(async () => {
+      this.job.updatedAt = new Date().toISOString();
+      try {
+        await db().meta.set(jobKey(this.job.productId), this.job);
+      } catch (e) {
+        console.warn('job write failed', (e as Error).message);
+      }
+    });
+    return this.chain;
   }
 
   async finish() {
-    await this.pending?.catch(() => {});
+    clearInterval(this.heartbeat);
     this.job.status = this.job.steps.some((s) => s.status === 'error') && this.job.steps.every((s) => s.status !== 'done') ? 'error' : 'done';
     this.job.finishedAt = new Date().toISOString();
     await this.flush();
@@ -140,7 +152,8 @@ async function stepArchive(t: JobTracker, productId: string, deadline: number) {
   const states = p?.listings.map((l) => l.backfill?.status) ?? [];
   const found = p?.listings.reduce((a, l) => a + (l.backfill?.found ?? 0), 0) ?? 0;
   const unfinished = states.some((s) => s === 'pending' || s === 'running');
-  const failed = states.length > 0 && states.every((s) => s === 'error' || s === 'skipped') && states.includes('error');
+  // Any listing whose lookup failed makes the step retryable, unless we still imported something.
+  const failed = states.includes('error') && found === 0;
   await t.update(
     'archive',
     {
@@ -152,7 +165,7 @@ async function stepArchive(t: JobTracker, productId: string, deadline: number) {
           ? `${found} precio${found === 1 ? '' : 's'} pasados importados`
           : failed
             ? 'Internet Archive no respondió'
-            : 'Sin capturas de esta página',
+            : 'Sin capturas en Internet Archive',
     },
     true,
   );
@@ -163,17 +176,20 @@ export async function runDiscovery(productId: string, steps: DiscoveryStep[], de
   let job = await getJob(productId);
   if (!job || job.status !== 'running' || steps.some((s) => !job!.steps.find((x) => x.key === s))) job = await queueJob(productId, steps);
   const t = new JobTracker(job);
-  for (const key of steps) {
-    try {
-      if (key === 'signals') await stepSignals(t, productId);
-      else if (key === 'market') await stepMarket(t, productId);
-      else if (key === 'archive') await stepArchive(t, productId, deadline);
-    } catch (e) {
-      console.error('discovery step failed', key, e);
-      await t.update(key, { status: 'error', error: (e as Error).message, detail: undefined }, true);
+  try {
+    for (const key of steps) {
+      try {
+        if (key === 'signals') await stepSignals(t, productId);
+        else if (key === 'market') await stepMarket(t, productId);
+        else if (key === 'archive') await stepArchive(t, productId, deadline);
+      } catch (e) {
+        console.error('discovery step failed', key, e);
+        await t.update(key, { status: 'error', error: `Error inesperado (${(e as Error).message}); inténtalo de nuevo`, detail: undefined }, true);
+      }
     }
+    // Signals/backfill can change the verdict.
+    await patchProduct(productId, async (p) => void (await recomputeSummary(p))).catch(() => {});
+  } finally {
+    await t.finish();
   }
-  // Signals/backfill can change the verdict.
-  await patchProduct(productId, async (p) => void (await recomputeSummary(p))).catch(() => {});
-  await t.finish();
 }
