@@ -17,13 +17,19 @@ export interface StoreAdapter {
   honestUA?: boolean;
 }
 
-/** Fetch HTML, retrying with the other user-agent style when the site rejects us. */
+/**
+ * Fetch HTML, retrying with other user-agent styles when the site rejects us. Unicomer's CDN flips between
+ * rejecting honest bots (406) and spoofed browsers (403); a bare runtime UA ("node") usually gets through.
+ */
 export async function fetchPage(url: string, honestFirst = false): Promise<string> {
-  const attempts = honestFirst ? [true, false] : [false, true];
+  const honest = { 'User-Agent': HONEST_UA };
+  const browser = {};
+  const bare = { 'User-Agent': 'node' };
+  const attempts = honestFirst ? [honest, browser, bare] : [browser, honest, bare];
   let lastErr: unknown;
-  for (const honest of attempts) {
+  for (const headers of attempts) {
     try {
-      const { text } = await fetchText(url, { headers: honest ? { 'User-Agent': HONEST_UA } : {}, retries: 0, timeoutMs: 15_000 });
+      const { text } = await fetchText(url, { headers, retries: 0, timeoutMs: 15_000 });
       if (text.length < 500) throw new HttpError('Respuesta vacía de la tienda', 406);
       return text;
     } catch (e) {
@@ -202,10 +208,15 @@ export async function scrapeUrl(url: string): Promise<ScrapeResult> {
       }
     }
     if ((!x || x.price == null) && adapter.parseHtml) {
-      const html = await fetchPage(url, adapter.honestUA);
-      const fromHtml = adapter.parseHtml(html, url);
-      x = x ? merge(x, fromHtml) : fromHtml;
-      if (x.image) x.image = absUrl(x.image, url);
+      try {
+        const html = await fetchPage(url, adapter.honestUA);
+        const fromHtml = adapter.parseHtml(html, url);
+        x = x ? { ...merge(x, fromHtml), signals: x.signals ?? fromHtml.signals } : fromHtml;
+        if (x.image) x.image = absUrl(x.image, url);
+      } catch (e) {
+        // The API already answered (e.g. Siman out of stock, page behind Incapsula): keep what it gave us.
+        if (!x) throw e;
+      }
     }
     if (!x && apiError) throw apiError;
     if (!x || (x.price == null && x.inStock !== false)) {
@@ -226,6 +237,7 @@ export async function scrapeUrl(url: string): Promise<ScrapeResult> {
       sku: x.sku,
       currency: 'USD',
       via: x.via,
+      signals: x.signals,
     };
   } catch (e) {
     return { ...base, ok: false, error: (e as Error).message || 'Error al leer la página' };

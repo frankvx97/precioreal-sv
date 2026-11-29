@@ -21,6 +21,7 @@ import {
 } from '../../server/db';
 import { appUrl, getVapid, sendPush, sendWhatsApp } from '../../server/notify';
 import { STORES, normalizeUrl, scrapeUrl } from '../../server/stores';
+import { ALL_STEPS, type DiscoveryStep, deleteJobData, getJob, getScan, jobIsLive, queueJob } from '../../server/jobs';
 import { appendPoint, backfillProduct, checkProduct, newListing, pointFromResult, recomputeSummary } from '../../server/tracker';
 
 export const config: Config = { path: '/api/*' };
@@ -59,14 +60,19 @@ function buildAlert(input: any, currentBest: number | null): Alert {
   };
 }
 
-/** Fire-and-forget Wayback backfill in a background function (falls back to the cron if it fails). */
-async function kickBackfill(productId: string, ctx: Context) {
+/**
+ * Starts the discovery job (store signals, other-store search, Wayback history) in a background function.
+ * The job record is created first so the UI can show progress immediately. Pending backfills are also
+ * picked up by the daily cron if the background function fails.
+ */
+async function kickDiscovery(productId: string, steps: DiscoveryStep[], ctx: Context) {
+  await queueJob(productId, steps);
   try {
     const url = appUrl('/.netlify/functions/worker-background');
     const p = fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-worker-token': await workerToken() },
-      body: JSON.stringify({ task: 'backfill', productId }),
+      body: JSON.stringify({ task: 'discover', productId, steps }),
     }).catch(() => {});
     ctx.waitUntil?.(p);
     await Promise.race([p, new Promise((r) => setTimeout(r, 1500))]);
@@ -84,7 +90,20 @@ async function productDetail(p: Product) {
   const to = series[series.length - 1]?.day;
   const perListing: Record<string, (number | null)[]> = {};
   if (from && to) for (const l of p.listings) perListing[l.id] = dailySeries(histories[l.id] ?? [], from, to);
-  return { product: p, histories, series, perListing, assessment };
+  const [job, scan] = await Promise.all([getJob(p.id), getScan(p.id)]);
+  return { product: p, histories, series, perListing, assessment, job: publicJob(job), scan };
+}
+
+/** A "running" job that stopped reporting was killed (timeout / failed start): show it as failed. */
+function publicJob(j: Awaited<ReturnType<typeof getJob>>) {
+  if (!j || j.status !== 'running' || jobIsLive(j)) return j;
+  return {
+    ...j,
+    status: 'error' as const,
+    steps: j.steps.map((s) =>
+      s.status === 'running' || s.status === 'pending' ? { ...s, status: 'error' as const, error: 'El proceso se detuvo; inténtalo de nuevo' } : s,
+    ),
+  };
 }
 
 async function route(req: Request, ctx: Context): Promise<Response> {
@@ -162,7 +181,9 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     await recomputeSummary(p);
     if (Array.isArray(b.alerts)) for (const a of b.alerts) p.alerts.push(buildAlert(a, p.summary?.bestPrice ?? null));
     await saveProduct(p);
-    if (u && b.backfill !== false) await kickBackfill(p.id, ctx);
+    // If a discovery run is already going, leave it alone: the new store's history stays "pending" and the
+    // daily cron imports it.
+    if (u && !jobIsLive(await getJob(p.id))) await kickDiscovery(p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
     return json(p, 201);
   }
 
@@ -183,6 +204,7 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       }
       if (m === 'DELETE') {
         await deleteProduct(p);
+        await deleteJobData(p.id);
         return json({ ok: true });
       }
     }
@@ -192,10 +214,26 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       return json(await productDetail(p));
     }
     if (seg[2] === 'backfill' && m === 'POST') {
-      for (const l of p.listings) if (l.backfill.status !== 'running') l.backfill = { status: 'pending' };
+      if (jobIsLive(await getJob(p.id))) return err('Ya hay una búsqueda en curso');
+      for (const l of p.listings) l.backfill = { status: 'pending' };
       await saveProduct(p);
-      await kickBackfill(p.id, ctx);
-      return json({ ok: true });
+      await kickDiscovery(p.id, ['archive'], ctx);
+      return json(await productDetail(p));
+    }
+    if (seg[2] === 'discover' && m === 'POST') {
+      if (jobIsLive(await getJob(p.id))) return err('Ya hay una búsqueda en curso');
+      const b = await body(req);
+      const steps = (Array.isArray(b.steps) ? b.steps : ALL_STEPS).filter((s: string) => ALL_STEPS.includes(s as DiscoveryStep));
+      if (!steps.length) return err('Nada que buscar');
+      if (steps.includes('archive')) {
+        for (const l of p.listings) l.backfill = { status: 'pending' };
+        await saveProduct(p);
+      }
+      await kickDiscovery(p.id, steps, ctx);
+      return json(await productDetail(p));
+    }
+    if (seg[2] === 'job' && m === 'GET') {
+      return json({ job: publicJob(await getJob(p.id)) });
     }
     if (seg[2] === 'backfill-now' && m === 'POST') {
       // Synchronous slice of backfill work (used when background functions are unavailable).

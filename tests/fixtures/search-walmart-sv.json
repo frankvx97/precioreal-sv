@@ -1,0 +1,29 @@
+{
+ "products": [
+  {
+   "productName": "Refrigeradora Whirlpool WRJ43BKTWW 14 pies cúbicos Dos puertas",
+   "productReference": "GTIN-7704353472363",
+   "link": "/refrigerador-whirlpool-tm-14pc-4/p",
+   "linkText": "refrigerador-whirlpool-tm-14pc-4",
+   "items": [
+    {
+     "itemId": "123000",
+     "images": [
+      {
+       "imageUrl": "https://walmartsv.vtexassets.com/arquivos/ids/892006/M-5_walmartsv_vwJOyOZxDT_123019_01.jpg?v=639178497203900000"
+      }
+     ],
+     "sellers": [
+      {
+       "commertialOffer": {
+        "Price": 0,
+        "ListPrice": 0,
+        "AvailableQuantity": 0
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

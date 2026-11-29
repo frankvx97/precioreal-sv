@@ -1,6 +1,12 @@
 import type { Extracted } from '../extract';
 import { parsePrice } from '../extract';
 import { fetchJson } from '../http';
+import { vtexSignals } from '../signals';
+
+/** Storefront host → VTEX account API host + sales channel. */
+export const VTEX_ACCOUNT_HOSTS: Record<string, { origin: string; sc: number }> = {
+  'sv.siman.com': { origin: 'https://siman.vtexcommercestable.com.br', sc: 1 },
+};
 
 /** VTEX product URLs look like https://host/<linkText>/p */
 export function vtexSlug(url: string): string | null {
@@ -37,16 +43,29 @@ export function parseVtexProduct(p: any): Extracted {
     sku: p.productReference || sku,
     currency: 'USD',
     via: 'vtex-api',
+    signals: vtexSignals(p),
   };
 }
 
 export async function scrapeVtex(url: string): Promise<Extracted | null> {
   const slug = vtexSlug(url);
   if (!slug) return null;
-  const origin = new URL(url).origin;
-  const data = await fetchJson<any[]>(`${origin}/api/catalog_system/pub/products/search/${encodeURIComponent(slug)}/p`, {
-    timeoutMs: 12_000,
-  });
-  if (!Array.isArray(data) || !data.length) return null;
-  return parseVtexProduct(data[0]);
+  const host = new URL(url).hostname;
+  const path = `/api/catalog_system/pub/products/search/${encodeURIComponent(slug)}/p`;
+  const tries = [`${new URL(url).origin}${path}`];
+  // Some storefronts (sv.siman.com) sit behind Incapsula, which blocks server clients; the VTEX account host doesn't.
+  const acct = VTEX_ACCOUNT_HOSTS[host];
+  if (acct) tries.push(`${acct.origin}${path}?sc=${acct.sc}`);
+  let lastErr: unknown = null;
+  for (const u of tries) {
+    try {
+      const data = await fetchJson<any[]>(u, { timeoutMs: 12_000, retries: 0 });
+      if (!Array.isArray(data) || !data.length) continue;
+      return parseVtexProduct(data[0]);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  if (lastErr) throw lastErr;
+  return null;
 }

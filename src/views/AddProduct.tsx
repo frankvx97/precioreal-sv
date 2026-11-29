@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from '../../shared/types';
 import { api, type Preview } from '../api';
-import { Icon, ProductImage, Spinner } from '../components/bits';
+import { Icon, ProductImage, Spinner, TimedProgress } from '../components/bits';
 import { findUrl, money, navigate, toast, useAsync } from '../util';
 
 type QuickAlert = { key: string; type: string; value?: number; label: string };
@@ -169,6 +169,11 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
         <button className="btn btn-primary block" disabled={checking || !url.trim()}>
           {checking ? <Spinner label="Leyendo la página…" /> : 'Buscar precio'}
         </button>
+        <TimedProgress
+          active={checking}
+          expectedMs={7000}
+          stages={['Conectando con la tienda…', 'Descargando la página…', 'Buscando el precio y el precio «antes»…', 'Revisando disponibilidad…']}
+        />
         <p className="hint">Tip: en Android puedes usar «Compartir → PrecioReal» desde el navegador o la app de la tienda.</p>
       </form>
 
@@ -266,6 +271,12 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
           <button className="btn btn-primary block" onClick={save} disabled={saving || (!preview.ok && !name && !groupWith)}>
             {saving ? <Spinner label="Guardando…" /> : groupWith ? 'Agregar tienda al producto' : 'Rastrear producto'}
           </button>
+          <TimedProgress active={saving} expectedMs={3000} stages={['Guardando producto…', 'Creando alertas…', 'Preparando búsqueda de historial y otras tiendas…']} />
+          {!saving && (
+            <p className="hint">
+              Al guardar buscaremos precios pasados en Internet Archive y el mismo modelo en otras tiendas de El Salvador y EE.UU.
+            </p>
+          )}
         </div>
       )}
     </div>

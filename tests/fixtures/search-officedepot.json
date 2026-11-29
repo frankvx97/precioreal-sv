@@ -1,0 +1,58 @@
+{
+ "products": [
+  {
+   "code": "1301000639",
+   "name": "MONITOR SAMSUNG CURVO 24",
+   "url": "/Monitores/MONITOR-SAMSUNG-CURVO-24/p/1301000639",
+   "price": {
+    "currencyIso": "USD",
+    "formattedValue": "$159.00",
+    "priceType": "BUY",
+    "value": 159
+   },
+   "stock": {
+    "stockLevel": 14,
+    "stockLevelStatus": "inStock"
+   },
+   "images": [
+    {
+     "format": "thumbnail",
+     "imageType": "PRIMARY",
+     "url": "/officedepotocc/v2/medias/96ftw-1301000639.png?context=bWFzdGVyfHJvb3R8ODUwMXxpbWFnZS9wbmd8YUdOa0wyZ3lOaTh4TXpBNE5URXhNVE0xTXpNM05DODVObVowZDE4eE16QXhNREF3TmpNNUxuQnVad3w4ZDgyOGIyMDA5OGJmNzk0ZjUxMzQ2ZDAyYWQ1MjA3YWFjY2IyZjhlMDYzMjQwZjRjMzAxMDYwNjlhMGYwMjA3"
+    },
+    {
+     "format": "product",
+     "imageType": "PRIMARY",
+     "url": "/officedepotocc/v2/medias/300ftw-1301000639.png?context=bWFzdGVyfHJvb3R8MzM4MjZ8aW1hZ2UvcG5nfGFEaGpMMmd5WVM4eE16QTROVEV4TVRRNE5EUTBOaTh6TURCbWRIZGZNVE13TVRBd01EWXpPUzV3Ym1jfDEwNTA5MmJlY2UzOTYzNTZmMDE4Nzg4ZTE0MWYzMDVkOTNiMWViYWFiOTlmMmIzNTg2MTNkZGU1N2E0MGJiMTQ"
+    }
+   ]
+  },
+  {
+   "code": "1311000008",
+   "name": "BASE TARGUS PARA MONITOR",
+   "url": "/Accesorios-para-c%C3%B3mputo/BASE-TARGUS-PARA-MONITOR/p/1311000008",
+   "price": {
+    "currencyIso": "USD",
+    "formattedValue": "$36.00",
+    "priceType": "BUY",
+    "value": 36
+   },
+   "stock": {
+    "stockLevel": 5,
+    "stockLevelStatus": "inStock"
+   },
+   "images": [
+    {
+     "format": "thumbnail",
+     "imageType": "PRIMARY",
+     "url": "/officedepotocc/v2/medias/33193.jpg-96ftw?context=bWFzdGVyfHJvb3R8NDYxMHxpbWFnZS9qcGVnfGFEY3pMMmcxTUM4eE1EQXlOVEF3TmpJd01qa3hNQzVxY0djfDMwNzg1NTBiMjIzZGUxMmJlNGY5Zjk5YzZkMWY2ZmE4ZDVhN2VmMGVmNDVkNDdhZmQyMGVhMTBhNjNlNzg5NWI"
+    },
+    {
+     "format": "product",
+     "imageType": "PRIMARY",
+     "url": "/officedepotocc/v2/medias/33193.jpg-300ftw?context=bWFzdGVyfHJvb3R8MjAxODF8aW1hZ2UvanBlZ3xhRGd5TDJobFlTOHhNREF5TlRBd056a3dOamcwTmk1cWNHY3w5NDA5N2VhYTVjZmU4MzA0N2IyZjgxNzVmNzIzN2FhMTY1ZTgwNTgxZDJjMDg0ZjZkNTY3MGMwOThmNDk3YWE1"
+    }
+   ]
+  }
+ ]
+}

@@ -45,7 +45,77 @@ export interface Listing {
   lastError: string | null;
   consecutiveFailures: number;
   backfill: BackfillState;
+  /** Clues from the store about the listing's age / promotions (no prices). */
+  signals?: ListingSignals;
   addedAt: string;
+}
+
+/** Store-side clues used to spot fake offers. All dates ISO (YYYY-MM-DD or full timestamps). */
+export interface ListingSignals {
+  /** When the store says the product was released / created in its catalog */
+  releaseDate?: string;
+  /** Last-Modified of the main product image (≈ when the listing was created or refreshed) */
+  imageDate?: string;
+  /** Dated promotion campaigns the product was part of (Siman VTEX clusters like "271126 - SV BLACK FRIDAY") */
+  campaigns?: { date: string; name: string }[];
+  /** Undated promo tags (PriceSmart promoid, Walmart clusters) */
+  tags?: string[];
+  /** When the current discount ends, if the store says so */
+  saleEndsAt?: string;
+  fetchedAt: string;
+}
+
+/** A product found in another store while searching by model / SKU / name. */
+export interface MarketMatch {
+  /** Store id from server/stores (SV) or a US store id like 'bestbuy' */
+  store: string;
+  storeName: string;
+  country: 'SV' | 'US';
+  title: string;
+  url: string;
+  price: number | null;
+  regularPrice?: number | null;
+  inStock?: boolean | null;
+  image?: string;
+  sku?: string;
+  /** How it matched the tracked product */
+  matchedBy: 'sku' | 'model' | 'name';
+  /** 0..1 confidence that it's the same product */
+  score: number;
+}
+
+export type DiscoveryStep = 'signals' | 'market' | 'archive';
+
+export type JobStepStatus = 'pending' | 'running' | 'done' | 'error' | 'skipped';
+
+export interface JobStep {
+  key: DiscoveryStep;
+  label: string;
+  status: JobStepStatus;
+  done?: number;
+  total?: number;
+  /** Short human text about the current sub-task ("Siman…", "Captura 3 de 12") */
+  detail?: string;
+  error?: string;
+}
+
+/** Progress + results of the background "discovery" run for a product (stored apart from the product). */
+export interface ProductJob {
+  productId: string;
+  status: 'running' | 'done' | 'error';
+  startedAt: string;
+  updatedAt: string;
+  finishedAt?: string;
+  steps: JobStep[];
+}
+
+export interface MarketScan {
+  query: { model: string | null; sku: string | null; name: string; brand: string | null };
+  scannedAt: string;
+  sv: MarketMatch[];
+  us: MarketMatch[];
+  /** Stores that failed or were skipped, for transparency */
+  errors: { store: string; error: string }[];
 }
 
 export type AlertType = 'drop_amount' | 'drop_percent' | 'target' | 'new_low' | 'back_in_stock';
@@ -140,6 +210,7 @@ export interface ScrapeResult {
   /** Which strategy produced the data, for debugging */
   via?: string;
   error?: string;
+  signals?: Omit<ListingSignals, 'fetchedAt'>;
 }
 
 export interface StoreInfo {

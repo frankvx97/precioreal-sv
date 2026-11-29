@@ -1,0 +1,55 @@
+{
+ "data": {
+  "productSearch": {
+   "total_count": 1,
+   "items": [
+    {
+     "productView": {
+      "sku": "472543000012",
+      "name": "Pantalla TCL 98\" QD-MiniLED 4K UHD 98C7L",
+      "url": "https://www.almacenestropigas.com.sv/televisor-tcl-98-qd-miniled-4k-uhd-98c7l-472543000012/p",
+      "urlKey": "televisor-tcl-98-qd-miniled-4k-uhd-98c7l-472543000012",
+      "inStock": false,
+      "images": [
+       {
+        "url": "https://www.almacenestropigas.com.sv/media/catalog/product/4/7/472543000012_1_.jpg"
+       }
+      ],
+      "price": {
+       "final": {
+        "amount": {
+         "value": 2419,
+         "currency": "USD"
+        }
+       },
+       "regular": {
+        "amount": {
+         "value": 3209,
+         "currency": "USD"
+        }
+       }
+      }
+     },
+     "product": {
+      "sku": "472543000012",
+      "name": "Pantalla TCL 98\" QD-MiniLED 4K UHD 98C7L",
+      "canonical_url": "//www.almacenestropigas.com.sv/televisor-tcl-98-qd-miniled-4k-uhd-98c7l-472543000012/p",
+      "price_range": {
+       "minimum_price": {
+        "final_price": {
+         "value": 2419
+        },
+        "regular_price": {
+         "value": 3209
+        }
+       }
+      }
+     }
+    }
+   ]
+  }
+ },
+ "extensions": {
+  "request-id": "c5b63ee0-b329-43f5-829c-9e78b1892285"
+ }
+}

@@ -1,10 +1,13 @@
-// Usage: npx tsx scripts/probe-wayback.ts <url> [maxSnapshots]
+// Usage: npx tsx scripts/probe-wayback.ts <url> [maxSnapshots] [title]
 import { adapterFor } from '../server/stores';
-import { fetchSnapshot, listSnapshots } from '../server/wayback';
+import { archiveTokens, fetchSnapshot, listSnapshots } from '../server/wayback';
 
 const url = process.argv[2];
 const max = Number(process.argv[3] ?? 4);
-const snaps = await listSnapshots(url);
+const title = process.argv[4] ?? '';
+const tokens = archiveTokens(url, title);
+console.log('tokens', tokens);
+const snaps = await listSnapshots(url, { tokens, onStatus: (m) => console.log('·', m) });
 console.log(`${snaps.length} snapshots`, snaps.slice(0, 8).map((s) => s.ts).join(' '));
 const ad = adapterFor(url);
 for (const s of snaps.slice(0, max)) {
