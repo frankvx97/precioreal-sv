@@ -11,6 +11,8 @@ export interface Extracted {
   sku?: string;
   currency?: string;
   via?: string;
+  /** Store-side clues (release date, campaigns…) when the source exposes them */
+  signals?: import('./signals').RawSignals;
 }
 
 /** Parses "$2,399.00", "US$ 1.299,99", "2399", 2399 → number. */

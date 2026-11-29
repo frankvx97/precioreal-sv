@@ -1,14 +1,41 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
-import type { AlertType, Listing, PricePoint } from '../../shared/types';
+import { marketInsights, signalInsights } from '../../shared/insights';
+import { externalLinks } from '../../shared/model';
+import type { AlertType, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
-import { Empty, Icon, ProductImage, Spinner, VERDICT_TONE, VerdictChip } from '../components/bits';
+import { Empty, Icon, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE, VerdictChip } from '../components/bits';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
 import { ago, fmtDay, money, navigate, pct, toast, useAsync } from '../util';
 
 export function ProductDetail({ id }: { id: string }) {
   const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id]);
   const [refreshing, setRefreshing] = useState(false);
+  const jobRunning = data?.job?.status === 'running';
+
+  // While a discovery job runs in the background, poll its progress; reload everything when it ends.
+  useEffect(() => {
+    if (!jobRunning) return;
+    let stop = false;
+    const t = setInterval(async () => {
+      try {
+        const { job } = await api.job(id);
+        if (stop) return;
+        if (job?.status === 'running') setData((d) => (d ? { ...d, job } : d));
+        else {
+          clearInterval(t);
+          setData(await api.product(id));
+        }
+      } catch {
+        /* keep polling */
+      }
+    }, 2000);
+    return () => {
+      stop = true;
+      clearInterval(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jobRunning, id]);
 
   if (loading && !data) return <div className="page"><Spinner label="Cargando…" /></div>;
   if (error || !data)
@@ -23,7 +50,10 @@ export function ProductDetail({ id }: { id: string }) {
   const { product: p, assessment: a } = data;
   const bestListing = p.listings.find((l) => l.id === p.summary?.bestListingId) ?? p.listings[0];
   const delta = p.summary?.bestPrice != null && p.summary.previousPrice != null ? p.summary.bestPrice - p.summary.previousPrice : null;
-  const backfilling = p.listings.some((l) => ['pending', 'running'].includes(l.backfill?.status));
+  const insights = [
+    ...p.listings.flatMap((l) => signalInsights(l.signals, l.regularPrice != null, l.storeName)),
+    ...marketInsights(data.scan, p.summary?.bestPrice ?? null, a.claimedRegular),
+  ];
 
   async function refresh() {
     setRefreshing(true);
@@ -48,6 +78,16 @@ export function ProductDetail({ id }: { id: string }) {
           {refreshing ? <span className="spinner" /> : Icon.refresh}
         </button>
       </header>
+      {refreshing && (
+        <section className="card">
+          <TimedProgress
+            active={refreshing}
+            expectedMs={6000 + 3000 * p.listings.length}
+            stages={['Conectando con las tiendas…', 'Leyendo precios…', 'Actualizando historial…']}
+          />
+        </section>
+      )}
+      {data.job && <JobPanel job={data.job} onRetry={async (steps) => setData(await api.discover(id, steps))} />}
 
       <section className="hero card">
         <ProductImage src={p.image} alt={p.name} size={112} />
@@ -97,10 +137,14 @@ export function ProductDetail({ id }: { id: string }) {
             )}
           </div>
         )}
-        {backfilling && (
-          <p className="hint">
-            <span className="spinner" /> Buscando precios pasados en Internet Archive… recarga en unos minutos.
-          </p>
+        {insights.length > 0 && (
+          <ul className="insights">
+            {insights.map((x, i) => (
+              <li key={i} className={x.tone}>
+                {x.text}
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
@@ -127,6 +171,7 @@ export function ProductDetail({ id }: { id: string }) {
       </section>
 
       <Listings detail={data} onChange={setData} reload={reload} />
+      <Market detail={data} onChange={setData} />
       <Alerts detail={data} onChange={(product) => setData({ ...data, product })} />
       <HistoryTable detail={data} onChange={setData} />
       <Notes detail={data} onChange={(product) => setData({ ...data, product })} />
@@ -155,6 +200,205 @@ export function ProductDetail({ id }: { id: string }) {
         </button>
       </section>
     </div>
+  );
+}
+
+const STEP_ICON: Record<string, string> = { done: '✓', error: '!', pending: '·', skipped: '–' };
+
+/** Overall progress: each step weighs the same; a running step counts its done/total (or half if unknown). */
+function jobProgress(job: ProductJob): number {
+  const parts = job.steps.map((s) => {
+    if (s.status === 'done' || s.status === 'error' || s.status === 'skipped') return 1;
+    if (s.status === 'running') return s.total ? 0.1 + 0.9 * Math.min(1, (s.done ?? 0) / s.total) : 0.3;
+    return 0;
+  });
+  return parts.reduce((a, b) => a + b, 0) / Math.max(1, parts.length);
+}
+
+function JobPanel({ job, onRetry }: { job: ProductJob; onRetry: (steps: ('signals' | 'market' | 'archive')[]) => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const failed = job.steps.filter((s) => s.status === 'error');
+  if (job.status !== 'running' && !failed.length) return null;
+  const current = job.steps.find((s) => s.status === 'running');
+  return (
+    <section className="card job" aria-live="polite">
+      <ProgressBar
+        value={job.status === 'running' ? jobProgress(job) : 1}
+        tone={job.status === 'running' ? 'accent' : 'bad'}
+        label={job.status === 'running' ? (current?.label ?? 'Preparando…') + '…' : 'Algunas búsquedas fallaron'}
+        detail={job.status === 'running' ? 'Puedes salir de esta página; seguirá trabajando en segundo plano.' : undefined}
+      />
+      <ul className="job-steps">
+        {job.steps.map((s) => (
+          <li key={s.key} className={`job-step ${s.status}`}>
+            <span className="ico">{s.status === 'running' ? <span className="spinner" /> : STEP_ICON[s.status]}</span>
+            <span>
+              {s.label}
+              {s.status === 'running' && s.total ? ` (${s.done ?? 0}/${s.total})` : ''}
+              {(s.detail || s.error) && <small>{s.error ?? s.detail}</small>}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {job.status !== 'running' && (
+        <button
+          className="btn btn-ghost sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onRetry(failed.map((s) => s.key as 'signals' | 'market' | 'archive'));
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? <Spinner label="Reintentando…" /> : 'Reintentar lo que falló'}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function MatchRow({ m, refPrice, onTrack }: { m: MarketMatch; refPrice: number | null; onTrack?: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const diff = m.price != null && refPrice != null ? m.price - refPrice : null;
+  return (
+    <li className="match">
+      <ProductImage src={m.image} alt={m.title} size={48} />
+      <div>
+        <div className="match-store">
+          {m.storeName}
+          {m.score < 0.75 && ' · posible coincidencia'}
+          {m.inStock === false && ' · agotado'}
+        </div>
+        <div className="match-title">{m.title}</div>
+      </div>
+      <div className="match-price">
+        {m.regularPrice && m.price != null && m.regularPrice > m.price && <s className="hint">{money(m.regularPrice)}</s>}
+        <b>{money(m.price)}</b>
+        {diff != null && Math.abs(diff) >= 1 && (
+          <small className={diff < 0 ? 'good' : 'bad'}>
+            {diff < 0 ? '−' : '+'}
+            {money(Math.abs(diff))}
+          </small>
+        )}
+      </div>
+      <div className="match-actions">
+        <a className="link" href={m.url} target="_blank" rel="noreferrer">
+          Abrir {Icon.ext}
+        </a>
+        {onTrack && (
+          <button
+            className="link"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onTrack();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? 'Agregando…' : '+ Seguir también esta tienda'}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Market({ detail, onChange }: { detail: Detail; onChange: (d: Detail) => void }) {
+  const p = detail.product;
+  const scan = detail.scan;
+  const step = detail.job?.status === 'running' ? detail.job.steps.find((s) => s.key === 'market') : undefined;
+  const searching = step && (step.status === 'running' || step.status === 'pending');
+  const best = p.summary?.bestPrice ?? null;
+  const links = externalLinks(p.listings[0]?.title ?? p.name, scan?.query.model);
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h2>En otras tiendas</h2>
+        <button
+          className="btn btn-ghost sm"
+          disabled={busy || detail.job?.status === 'running'}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              onChange(await api.discover(p.id, ['market']));
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {scan ? 'Buscar de nuevo' : 'Buscar'}
+        </button>
+      </div>
+      {searching && (
+        <ProgressBar
+          value={step!.total ? (step!.done ?? 0) / step!.total : null}
+          label={step!.status === 'pending' ? 'En cola…' : `Buscando ${scan?.query.model ?? 'el modelo'}…`}
+          detail={step!.detail}
+        />
+      )}
+      {!searching && !scan && <p className="hint">Aún no se ha buscado este producto en otras tiendas.</p>}
+      {scan && !searching && (
+        <>
+          <p className="hint">
+            Buscado por {scan.query.model ? `modelo «${scan.query.model.toUpperCase()}»` : `nombre`} · {ago(scan.scannedAt)}
+          </p>
+          <h3 className="subhead">El Salvador</h3>
+          {scan.sv.length ? (
+            <ul className="matches">
+              {scan.sv.map((m) => (
+                <MatchRow
+                  key={m.url}
+                  m={m}
+                  refPrice={best}
+                  onTrack={async () => {
+                    await api.createProduct({ productId: p.id, url: m.url });
+                    onChange(await api.product(p.id));
+                    toast(`Agregado: ${m.storeName}`);
+                  }}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="hint">No lo encontramos en otras tiendas salvadoreñas.</p>
+          )}
+          <h3 className="subhead">Estados Unidos (referencia)</h3>
+          {scan.us.length ? (
+            <>
+              <ul className="matches">
+                {scan.us.map((m) => (
+                  <MatchRow key={m.url} m={m} refPrice={best} />
+                ))}
+              </ul>
+              <p className="hint">Precios de EE.UU. sin impuestos ni costos de importación; el modelo puede variar por región.</p>
+            </>
+          ) : (
+            <p className="hint">Sin resultados automáticos en tiendas de EE.UU.</p>
+          )}
+          {scan.errors.length > 0 && (
+            <p className="hint">No se pudo consultar: {scan.errors.map((e) => e.store).join(', ')}.</p>
+          )}
+        </>
+      )}
+      <h3 className="subhead">Buscar manualmente</h3>
+      <div className="ext-links">
+        {links.map((l) => (
+          <a key={l.url} className="btn btn-ghost sm" href={l.url} target="_blank" rel="noreferrer" title={l.group === 'sv' ? 'Comparador salvadoreño con historial' : 'Tienda de EE.UU.'}>
+            {l.name} {Icon.ext}
+          </a>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -232,7 +476,12 @@ function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: 
             />
           ))}
       </ul>
-      {p.listings.some((l) => ['pending', 'running', 'error'].includes(l.backfill?.status)) && (
+      <TimedProgress
+        active={busy}
+        expectedMs={20000}
+        stages={['Consultando Internet Archive…', 'Descargando capturas…', 'Leyendo precios pasados…']}
+      />
+      {detail.job?.status === 'running' ? null : p.listings.some((l) => ['pending', 'running', 'error'].includes(l.backfill?.status)) ? (
         <button
           className="btn btn-ghost sm"
           disabled={busy}
@@ -248,6 +497,24 @@ function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: 
           }}
         >
           {busy ? <Spinner label="Importando historial…" /> : 'Importar historial ahora'}
+        </button>
+      ) : (
+        <button
+          className="btn btn-ghost sm"
+          disabled={busy}
+          title="Vuelve a consultar Internet Archive (por enlace, SKU y modelo)"
+          onClick={async () => {
+            setBusy(true);
+            try {
+              onChange(await api.backfill(p.id));
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? <Spinner label="Iniciando búsqueda…" /> : 'Volver a buscar precios pasados'}
         </button>
       )}
     </section>

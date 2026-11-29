@@ -1,6 +1,7 @@
 import type { Extracted } from '../extract';
 import { parsePrice } from '../extract';
 import { fetchText } from '../http';
+import { pricesmartSignals } from '../signals';
 
 const SV_CLUBS = ['67', '6701', '6702', '6703', '6704'];
 
@@ -54,6 +55,7 @@ export function parsePricesmartProduct(r: any): Extracted {
     sku: mv.sku,
     currency: 'USD',
     via: 'pricesmart-api',
+    signals: pricesmartSignals(raw),
   };
 }
 

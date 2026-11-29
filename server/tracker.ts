@@ -4,7 +4,8 @@ import type { Listing, PricePoint, Product, ScrapeResult } from '../shared/types
 import { getHistories, getHistory, getProduct, getSettings, listProducts, newId, saveHistory, saveProduct } from './db';
 import { notify, type OutgoingNotification } from './notify';
 import { adapterFor, scrapeUrl } from './stores';
-import { fetchSnapshot, listSnapshots, tsToIso } from './wayback';
+import { mergeSignals } from './signals';
+import { archiveTokens, fetchSnapshot, listSnapshots, tsToIso } from './wayback';
 
 const HOUR = 3_600_000;
 /** Re-check a listing once it's this old (daily cadence). */
@@ -30,6 +31,7 @@ export function newListing(url: string, r: ScrapeResult): Listing {
     lastError: r.ok ? null : (r.error ?? 'Error desconocido'),
     consecutiveFailures: r.ok ? 0 : 1,
     backfill: { status: 'pending' },
+    signals: r.ok && r.signals ? mergeSignals(undefined, r.signals) : undefined,
     addedAt: now,
   };
 }
@@ -60,6 +62,7 @@ function applyResult(l: Listing, r: ScrapeResult) {
     if (r.title) l.title = r.title;
     if (r.image) l.image = r.image;
     if (r.sku) l.sku = r.sku;
+    if (r.signals) l.signals = mergeSignals(l.signals, r.signals);
     l.lastSuccessAt = now;
     l.lastError = null;
     l.consecutiveFailures = 0;
@@ -139,7 +142,21 @@ export function isDue(l: Listing, now = Date.now()): boolean {
  * Processes Wayback snapshots for one listing until `deadline`. Safe to call repeatedly; state is
  * persisted on the listing so a later run resumes where this one stopped.
  */
-export async function backfillListing(p: Product, l: Listing, deadline: number): Promise<boolean> {
+export interface BackfillProgress {
+  listingId: string;
+  storeName: string;
+  processed: number;
+  total: number;
+  found: number;
+  detail?: string;
+}
+
+export async function backfillListing(
+  p: Product,
+  l: Listing,
+  deadline: number,
+  onProgress?: (x: BackfillProgress) => void,
+): Promise<boolean> {
   const st = l.backfill ?? { status: 'pending' };
   if (st.status === 'done' || st.status === 'empty' || st.status === 'skipped') return false;
   const adapter = adapterFor(l.url);
@@ -149,7 +166,9 @@ export async function backfillListing(p: Product, l: Listing, deadline: number):
   }
   if (!st.queue) {
     try {
-      const snaps = await listSnapshots(l.url);
+      const report = (detail: string) =>
+        onProgress?.({ listingId: l.id, storeName: l.storeName, processed: 0, total: 0, found: 0, detail });
+      const snaps = await listSnapshots(l.url, { tokens: archiveTokens(l.url, l.title ?? p.name, l.sku), onStatus: report });
       st.queue = snaps.map((s) => `${s.ts}|${s.original}`);
       st.found = 0;
       st.processed = 0;
@@ -165,6 +184,10 @@ export async function backfillListing(p: Product, l: Listing, deadline: number):
   const history = await getHistory(l.id);
   const haveDays = new Set(history.map((h) => dayKey(h.t)));
   let changed = false;
+  const total = (st.processed ?? 0) + st.queue!.length;
+  const tick = (detail?: string) =>
+    onProgress?.({ listingId: l.id, storeName: l.storeName, processed: st.processed ?? 0, total, found: st.found ?? 0, detail });
+  tick(`${total} captura${total === 1 ? '' : 's'} encontradas`);
   while (st.queue!.length && Date.now() < deadline) {
     const [ts, original] = st.queue!.shift()!.split(/\|(.*)/s);
     st.processed = (st.processed ?? 0) + 1;
@@ -188,6 +211,7 @@ export async function backfillListing(p: Product, l: Listing, deadline: number):
         break;
       }
     }
+    tick(`Captura ${st.processed} de ${total}`);
     // Be polite with archive.org.
     await new Promise((r) => setTimeout(r, 1200));
   }
@@ -201,13 +225,13 @@ export async function backfillListing(p: Product, l: Listing, deadline: number):
   return true;
 }
 
-export async function backfillProduct(productId: string, deadline: number): Promise<void> {
+export async function backfillProduct(productId: string, deadline: number, onProgress?: (x: BackfillProgress) => void): Promise<void> {
   const p = await getProduct(productId);
   if (!p) return;
   let touched = false;
   for (const l of p.listings) {
     if (Date.now() > deadline) break;
-    touched = (await backfillListing(p, l, deadline)) || touched;
+    touched = (await backfillListing(p, l, deadline, onProgress)) || touched;
   }
   if (touched) {
     // Reload to avoid clobbering edits made while we were fetching snapshots.

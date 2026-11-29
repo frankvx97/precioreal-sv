@@ -1,0 +1,55 @@
+{
+ "products": [
+  {
+   "productName": "Pantalla Hisense 100\" (254 cm) QLED UHD 4K HDR10+ 100Q7QG",
+   "productReference": "104987883",
+   "link": "/pantalla-hisense-100--qled-uhd-4k-hdr10--100q7qg/p",
+   "linkText": "pantalla-hisense-100--qled-uhd-4k-hdr10--100q7qg",
+   "items": [
+    {
+     "itemId": "8608334",
+     "images": [
+      {
+       "imageUrl": "https://siman.vtexassets.com/arquivos/ids/8581338/104987883_50.jpg?v=639268093918970000"
+      }
+     ],
+     "sellers": [
+      {
+       "commertialOffer": {
+        "Price": 1799,
+        "ListPrice": 2499,
+        "AvailableQuantity": 10000
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "productName": "Pantalla Hisense 100\" (254 cm) Mini LED UHD 4K HDR10+ 100U8QG",
+   "productReference": "104987885",
+   "link": "/pantalla-hisense-100--mini-led-uhd-4k-hdr10--100u8qg/p",
+   "linkText": "pantalla-hisense-100--mini-led-uhd-4k-hdr10--100u8qg",
+   "items": [
+    {
+     "itemId": "8608332",
+     "images": [
+      {
+       "imageUrl": "https://siman.vtexassets.com/arquivos/ids/8581353/104987885_50.jpg?v=639268094149600000"
+      }
+     ],
+     "sellers": [
+      {
+       "commertialOffer": {
+        "Price": 2699,
+        "ListPrice": 3499,
+        "AvailableQuantity": 10000
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "recordsFiltered": 2
+}

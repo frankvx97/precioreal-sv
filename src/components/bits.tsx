@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { VERDICT_LABEL } from '../../shared/analysis';
 import type { Verdict } from '../../shared/types';
 import { useToasts } from '../util';
@@ -65,6 +65,63 @@ export function Spinner({ label }: { label?: string }) {
       <span className="spinner" aria-hidden />
       {label && <span>{label}</span>}
     </span>
+  );
+}
+
+/**
+ * Progress bar. `value` 0..1 = determinate; null = indeterminate (animated stripe).
+ */
+export function ProgressBar({ value, label, detail, tone = 'accent' }: { value: number | null; label?: ReactNode; detail?: ReactNode; tone?: 'accent' | 'bad' }) {
+  const pctVal = value == null ? null : Math.round(Math.max(0, Math.min(1, value)) * 100);
+  return (
+    <div className={`progress progress-${tone}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pctVal ?? undefined}>
+      {(label || pctVal != null) && (
+        <div className="progress-head">
+          <span>{label}</span>
+          {pctVal != null && <b>{pctVal}%</b>}
+        </div>
+      )}
+      <div className="progress-track">
+        <div className={pctVal == null ? 'progress-fill indeterminate' : 'progress-fill'} style={pctVal == null ? undefined : { width: `${pctVal}%` }} />
+      </div>
+      {detail && <div className="progress-detail">{detail}</div>}
+    </div>
+  );
+}
+
+/**
+ * Time-based progress for a single request whose duration we can only estimate. Moves fast at first and
+ * slows down near the end (never reaches 100% until `active` turns false), and walks through `stages` labels.
+ */
+export function useTimedProgress(active: boolean, expectedMs: number, stages: string[] = []) {
+  const [elapsed, setElapsed] = useState(0);
+  const start = useRef(0);
+  useEffect(() => {
+    if (!active) {
+      setElapsed(0);
+      return;
+    }
+    start.current = Date.now();
+    setElapsed(0);
+    const t = setInterval(() => setElapsed(Date.now() - start.current), 200);
+    return () => clearInterval(t);
+  }, [active]);
+  const value = Math.min(0.95, 1 - Math.exp(-elapsed / (expectedMs * 0.6)));
+  const stage = stages.length ? stages[Math.min(stages.length - 1, Math.floor((elapsed / expectedMs) * stages.length))] : undefined;
+  const slow = elapsed > expectedMs * 1.6;
+  return { value, stage, slow, seconds: Math.floor(elapsed / 1000) };
+}
+
+/** A progress bar for one pending request, with staged labels and a "still working" note when it runs long. */
+export function TimedProgress({ active, expectedMs, stages }: { active: boolean; expectedMs: number; stages: string[] }) {
+  const { value, stage, slow, seconds } = useTimedProgress(active, expectedMs, stages);
+  if (!active) return null;
+  return (
+    <ProgressBar
+      value={value}
+      label={stage}
+      detail={slow ? `Sigue trabajando (${seconds} s)… algunas tiendas tardan en responder.` : `${seconds} s`}
+    />
   );
 }
 

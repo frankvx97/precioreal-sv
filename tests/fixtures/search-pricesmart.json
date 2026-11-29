@@ -1,0 +1,23 @@
+{
+ "response": {
+  "numFound": 4,
+  "docs": [
+   {
+    "brand": "Samsung",
+    "title": "Samsung 140 cm / 55\" Pulgadas TV Smart Crystal UHD 4K de Tizen Wi‑Fi UN55U8000HFXZA",
+    "thumb_image": "https://d31f1ehqijlcua.cloudfront.net/n/4/f/2/9/4f29274948ef54a8e4aec21974f4ced4a4f4eb20_Televisions_523535_01.jpg",
+    "pid": "523535",
+    "price_SV": 43999,
+    "variants": []
+   },
+   {
+    "brand": "Samsung",
+    "title": "Samsung 140 cm / 55\" Pulgadas Smart TV Mini LED 4K UHD Tizen UN55M70HAFXZA",
+    "thumb_image": "https://d31f1ehqijlcua.cloudfront.net/n/2/d/0/5/2d058c1c79a4e6ccbabe711557586b5399af4e4c_Televisions_523762_01.jpg",
+    "pid": "523762",
+    "price_SV": 59999,
+    "variants": []
+   }
+  ]
+ }
+}

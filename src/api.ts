@@ -1,5 +1,5 @@
 import type { Assessment, DailyPoint } from '../shared/analysis';
-import type { AppNotification, PricePoint, Product, ScrapeResult, Settings, StoreInfo } from '../shared/types';
+import type { AppNotification, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +35,8 @@ export interface ProductDetail {
   series: DailyPoint[];
   perListing: Record<string, (number | null)[]>;
   assessment: Assessment;
+  job: ProductJob | null;
+  scan: MarketScan | null;
 }
 
 export type Preview = ScrapeResult & { existingProductId: string | null };
@@ -60,7 +62,10 @@ export const api = {
     req<Product>(`/products/${id}`, { method: 'PATCH', json: body }),
   deleteProduct: (id: string) => req(`/products/${id}`, { method: 'DELETE' }),
   refresh: (id: string) => req<ProductDetail>(`/products/${id}/refresh`, { method: 'POST', json: {} }),
-  backfill: (id: string) => req(`/products/${id}/backfill`, { method: 'POST', json: {} }),
+  backfill: (id: string) => req<ProductDetail>(`/products/${id}/backfill`, { method: 'POST', json: {} }),
+  discover: (id: string, steps: ('signals' | 'market' | 'archive')[]) =>
+    req<ProductDetail>(`/products/${id}/discover`, { method: 'POST', json: { steps } }),
+  job: (id: string) => req<{ job: ProductJob | null }>(`/products/${id}/job`),
   backfillNow: (id: string) => req<ProductDetail>(`/products/${id}/backfill-now`, { method: 'POST', json: {} }),
   deleteListing: (id: string, lid: string) => req<Product>(`/products/${id}/listings/${lid}`, { method: 'DELETE' }),
   addPoint: (id: string, lid: string, body: { price: number; date?: string; regular?: number }) =>

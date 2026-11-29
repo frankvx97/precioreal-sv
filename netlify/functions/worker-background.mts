@@ -1,7 +1,8 @@
 import type { Config } from '@netlify/functions';
 import { workerToken } from '../../server/auth';
 import { db } from '../../server/db';
-import { backfillProduct, runCron } from '../../server/tracker';
+import { ALL_STEPS, type DiscoveryStep, runDiscovery } from '../../server/jobs';
+import { runCron } from '../../server/tracker';
 
 // Background function: up to 15 minutes. Invoked by the scheduler and after adding a product.
 export default async (req: Request) => {
@@ -9,11 +10,17 @@ export default async (req: Request) => {
     console.warn('worker: bad token');
     return;
   }
-  const { task, productId, force } = (await req.json().catch(() => ({}))) as { task?: string; productId?: string; force?: boolean };
+  const { task, productId, force, steps } = (await req.json().catch(() => ({}))) as {
+    task?: string;
+    productId?: string;
+    force?: boolean;
+    steps?: DiscoveryStep[];
+  };
   const deadline = Date.now() + 13 * 60_000;
-  if (task === 'backfill' && productId) {
-    await backfillProduct(productId, deadline);
-    console.log('backfill done', productId);
+  if ((task === 'discover' || task === 'backfill') && productId) {
+    const s = task === 'backfill' ? (['archive'] as DiscoveryStep[]) : (steps ?? ALL_STEPS).filter((x) => ALL_STEPS.includes(x));
+    await runDiscovery(productId, s, deadline);
+    console.log('discovery done', productId, s);
     return;
   }
   if (task === 'cron') {
