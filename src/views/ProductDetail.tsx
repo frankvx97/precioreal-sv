@@ -1,0 +1,465 @@
+import { useMemo, useState } from 'react';
+import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
+import type { AlertType, Listing, PricePoint } from '../../shared/types';
+import { api, type ProductDetail as Detail } from '../api';
+import { Empty, Icon, ProductImage, Spinner, VERDICT_TONE, VerdictChip } from '../components/bits';
+import { PriceChart, STORE_COLORS } from '../components/PriceChart';
+import { ago, fmtDay, money, navigate, pct, toast, useAsync } from '../util';
+
+export function ProductDetail({ id }: { id: string }) {
+  const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id]);
+  const [refreshing, setRefreshing] = useState(false);
+
+  if (loading && !data) return <div className="page"><Spinner label="Cargando…" /></div>;
+  if (error || !data)
+    return (
+      <div className="page">
+        <Empty title="No encontrado" action={<button className="btn" onClick={() => navigate('/')}>Volver</button>}>
+          {error}
+        </Empty>
+      </div>
+    );
+
+  const { product: p, assessment: a } = data;
+  const bestListing = p.listings.find((l) => l.id === p.summary?.bestListingId) ?? p.listings[0];
+  const delta = p.summary?.bestPrice != null && p.summary.previousPrice != null ? p.summary.bestPrice - p.summary.previousPrice : null;
+  const backfilling = p.listings.some((l) => ['pending', 'running'].includes(l.backfill?.status));
+
+  async function refresh() {
+    setRefreshing(true);
+    try {
+      setData(await api.refresh(id));
+      toast('Precios actualizados');
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  return (
+    <div className="page detail">
+      <header className="page-head">
+        <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))} aria-label="Volver">
+          {Icon.back}
+        </button>
+        <EditableName name={p.name} onSave={async (name) => setData({ ...data, product: await api.updateProduct(id, { name }) })} />
+        <button className="icon-btn" onClick={refresh} disabled={refreshing} aria-label="Revisar precio ahora" title="Revisar ahora">
+          {refreshing ? <span className="spinner" /> : Icon.refresh}
+        </button>
+      </header>
+
+      <section className="hero card">
+        <ProductImage src={p.image} alt={p.name} size={112} />
+        <div className="hero-main">
+          <div className="store-line">
+            {p.summary?.bestStoreName ? `Mejor precio en ${p.summary.bestStoreName}` : bestListing?.storeName}
+          </div>
+          <div className="hero-price">
+            {money(p.summary?.bestPrice ?? null)}
+            {a.claimedRegular && <s>{money(a.claimedRegular)}</s>}
+          </div>
+          {delta != null && Math.abs(delta) >= 0.01 && (
+            <div className={`delta ${delta < 0 ? 'down' : 'up'}`}>
+              {delta < 0 ? '▼ Bajó' : '▲ Subió'} {money(Math.abs(delta))} {p.summary?.changedAt && `· ${fmtDay(p.summary.changedAt)}`}
+            </div>
+          )}
+          {bestListing && (
+            <a className="btn btn-ghost sm" href={bestListing.url} target="_blank" rel="noreferrer">
+              Ver en {bestListing.storeName} {Icon.ext}
+            </a>
+          )}
+        </div>
+      </section>
+
+      <section className={`verdict card tone-${VERDICT_TONE[a.verdict]}`}>
+        <div className="verdict-head">
+          <span className="eyebrow">¿Es buena oferta?</span>
+          <VerdictChip verdict={a.verdict} size="lg" />
+        </div>
+        <p>{a.text}</p>
+        {(a.claimedDiscountPct != null || a.realDiscountPct != null) && (
+          <div className="compare">
+            {a.claimedDiscountPct != null && (
+              <div>
+                <span>Descuento que anuncia la tienda</span>
+                <b>-{pct(a.claimedDiscountPct)}</b>
+              </div>
+            )}
+            {a.realDiscountPct != null && a.historyDays >= 14 && (
+              <div>
+                <span>Diferencia contra el precio típico de 90 días</span>
+                <b className={a.realDiscountPct > 0.01 ? 'good' : a.realDiscountPct < -0.01 ? 'bad' : ''}>
+                  {a.realDiscountPct > 0 ? '-' : '+'}
+                  {pct(Math.abs(a.realDiscountPct))}
+                </b>
+              </div>
+            )}
+          </div>
+        )}
+        {backfilling && (
+          <p className="hint">
+            <span className="spinner" /> Buscando precios pasados en Internet Archive… recarga en unos minutos.
+          </p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Historial de precios</h2>
+        <PriceChart
+          series={data.series}
+          perListing={data.perListing}
+          listings={p.listings}
+          histories={data.histories}
+          median90={a.stats90.count >= 7 ? a.stats90.median : null}
+          claimedRegular={a.claimedRegular}
+        />
+        <div className="stats">
+          <Stat label="Mínimo registrado" value={money(a.statsAll.min)} sub={a.statsAll.minDay ? fmtDay(a.statsAll.minDay, true) : undefined} />
+          <Stat label="Máximo registrado" value={money(a.statsAll.max)} />
+          <Stat label="Típico 90 días" value={money(a.stats90.median)} />
+          <Stat label="Promedio 1 año" value={money(a.stats365.avg != null ? Math.round(a.stats365.avg) : null)} />
+        </div>
+        <p className="hint">
+          {a.historyDays} día{a.historyDays === 1 ? '' : 's'} de historial
+          {p.listings.some((l) => (l.backfill?.found ?? 0) > 0) && ' · incluye precios importados de Internet Archive'}
+        </p>
+      </section>
+
+      <Listings detail={data} onChange={setData} reload={reload} />
+      <Alerts detail={data} onChange={(product) => setData({ ...data, product })} />
+      <HistoryTable detail={data} onChange={setData} />
+      <Notes detail={data} onChange={(product) => setData({ ...data, product })} />
+
+      <section className="danger-zone">
+        <button
+          className="btn btn-ghost"
+          onClick={async () => {
+            const product = await api.updateProduct(id, { archived: !p.archived });
+            setData({ ...data, product });
+            toast(product.archived ? 'Archivado: ya no se revisará' : 'Reactivado');
+          }}
+        >
+          {p.archived ? 'Reactivar seguimiento' : 'Archivar (dejar de revisar)'}
+        </button>
+        <button
+          className="btn btn-danger"
+          onClick={async () => {
+            if (!confirm(`¿Eliminar «${p.name}» y todo su historial?`)) return;
+            await api.deleteProduct(id);
+            toast('Producto eliminado');
+            navigate('/', { replace: true });
+          }}
+        >
+          {Icon.trash} Eliminar
+        </button>
+      </section>
+    </div>
+  );
+}
+
+function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="stat">
+      <span>{label}</span>
+      <b>{value}</b>
+      {sub && <small>{sub}</small>}
+    </div>
+  );
+}
+
+function EditableName({ name, onSave }: { name: string; onSave: (n: string) => Promise<void> }) {
+  const [editing, setEditing] = useState(false);
+  const [v, setV] = useState(name);
+  if (!editing)
+    return (
+      <h1 className="title-edit" onClick={() => { setV(name); setEditing(true); }} title="Toca para editar">
+        {name}
+      </h1>
+    );
+  return (
+    <form
+      className="title-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (v.trim() && v !== name) await onSave(v.trim());
+        setEditing(false);
+      }}
+    >
+      <input className="input" value={v} onChange={(e) => setV(e.target.value)} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} />
+    </form>
+  );
+}
+
+const BACKFILL_TEXT: Record<string, string> = {
+  pending: 'Historial: en cola',
+  running: 'Historial: importando…',
+  done: 'Historial importado',
+  empty: 'Sin capturas en Internet Archive',
+  error: 'Error al buscar historial',
+  skipped: 'Sin historial importado',
+};
+
+function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: Detail) => void; reload: () => void }) {
+  const p = detail.product;
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h2>Tiendas</h2>
+        <button className="btn btn-ghost sm" onClick={() => navigate(`/agregar?into=${p.id}`)}>
+          {Icon.plus} Otra tienda
+        </button>
+      </div>
+      <ul className="listings">
+        {[...p.listings]
+          .sort((a, b) => (a.currentPrice ?? Infinity) - (b.currentPrice ?? Infinity))
+          .map((l) => (
+            <ListingRow
+              key={l.id}
+              l={l}
+              color={p.listings.length > 1 ? STORE_COLORS[p.listings.indexOf(l) % STORE_COLORS.length] : undefined}
+              best={l.id === p.summary?.bestListingId && p.listings.length > 1}
+              onRemove={
+                p.listings.length > 1
+                  ? async () => {
+                      if (!confirm(`¿Quitar ${l.storeName} de este producto?`)) return;
+                      await api.deleteListing(p.id, l.id);
+                      reload();
+                    }
+                  : undefined
+              }
+            />
+          ))}
+      </ul>
+      {p.listings.some((l) => ['pending', 'running', 'error'].includes(l.backfill?.status)) && (
+        <button
+          className="btn btn-ghost sm"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              onChange(await api.backfillNow(p.id));
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? <Spinner label="Importando historial…" /> : 'Importar historial ahora'}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ListingRow({ l, color, best, onRemove }: { l: Listing; color?: string; best: boolean; onRemove?: () => void }) {
+  return (
+    <li className="listing">
+      <div className="listing-top">
+        <span className="listing-store">
+          {color && <i className="dot" style={{ background: color }} />}
+          {l.storeName}
+          {best && <span className="chip chip-good chip-sm">Más barato</span>}
+        </span>
+        <span className="listing-price">
+          {l.regularPrice && <s>{money(l.regularPrice)}</s>} <b>{money(l.currentPrice)}</b>
+        </span>
+      </div>
+      <div className="listing-meta">
+        {l.inStock === false && <span className="chip chip-warn chip-sm">Agotado</span>}
+        <span>Revisado {ago(l.lastCheckedAt)}</span>
+        <span>· {BACKFILL_TEXT[l.backfill?.status] ?? ''}{l.backfill?.found ? ` (${l.backfill.found} precios)` : ''}</span>
+      </div>
+      {l.lastError && <div className="callout callout-bad sm">Última revisión falló: {l.lastError}</div>}
+      <div className="listing-actions">
+        <a href={l.url} target="_blank" rel="noreferrer" className="link">
+          Abrir en la tienda {Icon.ext}
+        </a>
+        {onRemove && (
+          <button className="link danger" onClick={onRemove}>
+            Quitar
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Alerts({ detail, onChange }: { detail: Detail; onChange: (p: Detail['product']) => void }) {
+  const p = detail.product;
+  const [type, setType] = useState<AlertType>('drop_amount');
+  const [value, setValue] = useState('100');
+  const meta = ALERT_TYPES.find((t) => t.type === type)!;
+  return (
+    <section className="card">
+      <h2>Alertas</h2>
+      {p.alerts.length === 0 && <p className="hint">Sin alertas. Agrega una para que te avisemos por WhatsApp o notificación.</p>}
+      <ul className="alerts">
+        {p.alerts.map((al) => (
+          <li key={al.id} className={al.enabled ? '' : 'off'}>
+            <label className="switch">
+              <input
+                type="checkbox"
+                checked={al.enabled}
+                onChange={async (e) => onChange(await api.updateAlert(p.id, al.id, { enabled: e.target.checked }))}
+              />
+              <span />
+            </label>
+            <div className="alert-main">
+              <div>{describeAlert(al)}</div>
+              {al.lastTriggeredAt && <small>Última vez: {ago(al.lastTriggeredAt)} a {money(al.lastTriggeredPrice ?? null)}</small>}
+            </div>
+            <button className="icon-btn sm" aria-label="Eliminar alerta" onClick={async () => onChange(await api.deleteAlert(p.id, al.id))}>
+              {Icon.trash}
+            </button>
+          </li>
+        ))}
+      </ul>
+      <form
+        className="alert-form"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          try {
+            onChange(await api.addAlert(p.id, { type, value: meta.needsValue ? Number(value) : undefined }));
+            toast('Alerta creada');
+          } catch (err) {
+            toast((err as Error).message, 'err');
+          }
+        }}
+      >
+        <select
+          className="input select"
+          value={type}
+          onChange={(e) => {
+            const t = e.target.value as AlertType;
+            setType(t);
+            setValue(t === 'drop_percent' ? '10' : t === 'target' ? String(Math.floor((p.summary?.bestPrice ?? 100) * 0.9)) : '100');
+          }}
+        >
+          {ALERT_TYPES.map((t) => (
+            <option key={t.type} value={t.type}>
+              {t.label}
+            </option>
+          ))}
+        </select>
+        {meta.needsValue && (
+          <div className="input-row">
+            <span className="prefix">{meta.unit}</span>
+            <input className="input" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} />
+          </div>
+        )}
+        <button className="btn btn-primary">Agregar</button>
+      </form>
+      <p className="hint">«Baja de $» compara contra el precio al crear la alerta (o el último aviso). Bajadas menores no te notifican.</p>
+    </section>
+  );
+}
+
+function HistoryTable({ detail, onChange }: { detail: Detail; onChange: (d: Detail) => void }) {
+  const p = detail.product;
+  const [open, setOpen] = useState(false);
+  const [lid, setLid] = useState(p.listings[0]?.id ?? '');
+  const [price, setPrice] = useState('');
+  const [date, setDate] = useState('');
+  // Only show changes, newest first.
+  const rows = useMemo(() => {
+    const out: { l: Listing; pt: PricePoint; prev: number | null }[] = [];
+    for (const l of p.listings) {
+      const pts = detail.histories[l.id] ?? [];
+      let prev: number | null = null;
+      for (const pt of pts) {
+        if (pt.p !== prev || pt.src === 'manual') out.push({ l, pt, prev });
+        if (pt.p != null) prev = pt.p;
+      }
+    }
+    return out.sort((a, b) => b.pt.t.localeCompare(a.pt.t));
+  }, [detail, p.listings]);
+
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h2>Cambios de precio</h2>
+        <button className="btn btn-ghost sm" onClick={() => setOpen((o) => !o)}>
+          {open ? 'Cerrar' : '+ Precio manual'}
+        </button>
+      </div>
+      {open && (
+        <form
+          className="manual-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            try {
+              onChange(await api.addPoint(p.id, lid, { price: Number(price), date: date || undefined }));
+              setPrice('');
+              setDate('');
+              setOpen(false);
+              toast('Precio agregado');
+            } catch (err) {
+              toast((err as Error).message, 'err');
+            }
+          }}
+        >
+          <p className="hint">¿Viste un precio en tienda física o en un anuncio? Agrégalo para enriquecer el historial.</p>
+          {p.listings.length > 1 && (
+            <select className="input select" value={lid} onChange={(e) => setLid(e.target.value)}>
+              {p.listings.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.storeName}
+                </option>
+              ))}
+            </select>
+          )}
+          <input className="input" inputMode="decimal" placeholder="Precio $" value={price} onChange={(e) => setPrice(e.target.value)} required />
+          <input className="input" type="date" value={date} onChange={(e) => setDate(e.target.value)} max={new Date().toISOString().slice(0, 10)} />
+          <button className="btn btn-primary">Guardar</button>
+        </form>
+      )}
+      {rows.length === 0 ? (
+        <p className="hint">Sin registros todavía.</p>
+      ) : (
+        <ul className="hist">
+          {rows.slice(0, 60).map(({ l, pt, prev }) => {
+            const d = pt.p != null && prev != null ? pt.p - prev : null;
+            return (
+              <li key={l.id + pt.t}>
+                <span className="hist-day">{fmtDay(pt.t, true)}</span>
+                <span className="hist-store">
+                  {p.listings.length > 1 && l.storeName}
+                  {pt.src !== 'scrape' && <span className="src">{pt.src === 'archive' ? 'Archive' : 'Manual'}</span>}
+                </span>
+                <span className="hist-price">
+                  {pt.p == null ? 'No disponible' : money(pt.p)}
+                  {d != null && Math.abs(d) >= 0.01 && <small className={d < 0 ? 'good' : 'bad'}>{d < 0 ? '▼' : '▲'}{money(Math.abs(d))}</small>}
+                </span>
+                {pt.src === 'manual' && (
+                  <button className="icon-btn sm" aria-label="Borrar" onClick={async () => onChange(await api.deletePoint(p.id, l.id, pt.t))}>
+                    ×
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Notes({ detail, onChange }: { detail: Detail; onChange: (p: Detail['product']) => void }) {
+  const p = detail.product;
+  const [v, setV] = useState(p.notes ?? '');
+  const dirty = v !== (p.notes ?? '');
+  return (
+    <section className="card">
+      <h2>Notas</h2>
+      <textarea className="input" rows={3} placeholder="Ej. preguntar por garantía extendida, esperar Black Friday…" value={v} onChange={(e) => setV(e.target.value)} />
+      {dirty && (
+        <button className="btn btn-primary sm" onClick={async () => { onChange(await api.updateProduct(p.id, { notes: v })); toast('Nota guardada'); }}>
+          Guardar nota
+        </button>
+      )}
+    </section>
+  );
+}

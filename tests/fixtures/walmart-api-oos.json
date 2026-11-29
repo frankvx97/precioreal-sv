@@ -1,0 +1,214 @@
+[
+    {
+        "productId": "4123972",
+        "productName": "Botella Hydra 2 En 1 De 24 Oz Tal",
+        "brand": "TAL",
+        "brandId": 2000226,
+        "brandImageUrl": null,
+        "linkText": "botella-hydra-2-en-1-de-24-oz-tal-6",
+        "productReference": "GTIN-0196557387876",
+        "productReferenceCode": "GTIN-0196557387876",
+        "categoryId": "552",
+        "productTitle": "Botella Hydra 2 En 1 De 24 Oz Tal",
+        "metaTagDescription": "Botella Hydra 2 En 1 De 24 Oz Tal",
+        "releaseDate": "2026-06-03T00:00:00Z",
+        "clusterHighlights": {
+            "873": "Cat\u00e1logo Completo WM SV",
+            "5594": "Ver todo Back to School",
+            "5598": "Librer\u00eda",
+            "6308": "Walmart"
+        },
+        "productClusters": {
+            "873": "Cat\u00e1logo Completo WM SV",
+            "5594": "Ver todo Back to School",
+            "5598": "Librer\u00eda",
+            "6308": "Walmart"
+        },
+        "searchableClusters": {
+            "873": "Cat\u00e1logo Completo WM SV",
+            "5594": "Ver todo Back to School",
+            "5598": "Librer\u00eda",
+            "6308": "Walmart"
+        },
+        "categories": [
+            "/Art\u00edculos para el hogar/Accesorios para cocina/Termos y Botellas/",
+            "/Art\u00edculos para el hogar/Accesorios para cocina/",
+            "/Art\u00edculos para el hogar/"
+        ],
+        "categoriesIds": [
+            "/14/114/552/",
+            "/14/114/",
+            "/14/"
+        ],
+        "link": "https://www.walmart.com.sv/botella-hydra-2-en-1-de-24-oz-tal-6/p",
+        "Bondades o Caracter\u00edsticas del producto principales a destacar": [
+            "Dise\u00f1o 2 en 1 para bebidas calientes o fr\u00edas"
+        ],
+        "Color": [
+            "Rosado y rojo"
+        ],
+        "Dise\u00f1o": [
+            "Estampado de Cerezas"
+        ],
+        "Limpieza, Cuidado y Mantenimiento": [
+            "Lavar antes del primer uso y dejar secar completamente destapada"
+        ],
+        "Material": [
+            "Acero inoxidable y pl\u00e1stico"
+        ],
+        "Medida de altura": [
+            "26 cm aproximadamente"
+        ],
+        "Uso recomendado": [
+            "Transportar bebidas durante ejercicios, viajes y actividades cotidianas"
+        ],
+        "Marca": [
+            "Tal"
+        ],
+        "Pa\u00eds de Origen - Ensamblaje": [
+            "China"
+        ],
+        "Medida de ancho": [
+            "9 cm aproximadamente"
+        ],
+        "Art\u00edculos para el hogar": [
+            "Bondades o Caracter\u00edsticas del producto principales a destacar",
+            "Color",
+            "Dise\u00f1o",
+            "Limpieza, Cuidado y Mantenimiento",
+            "Material",
+            "Medida de altura",
+            "Uso recomendado",
+            "Marca",
+            "Pa\u00eds de Origen - Ensamblaje",
+            "Medida de ancho"
+        ],
+        "_allowlist": [
+            "walmartsvbo1115;walmartsvbo1131;walmartsvwm4382;walmartsvwm4411;walmartsvwm825"
+        ],
+        "ACL\u00b4s": [
+            "_allowlist"
+        ],
+        "allSpecifications": [
+            "Bondades o Caracter\u00edsticas del producto principales a destacar",
+            "Color",
+            "Dise\u00f1o",
+            "Limpieza, Cuidado y Mantenimiento",
+            "Material",
+            "Medida de altura",
+            "Uso recomendado",
+            "Marca",
+            "Pa\u00eds de Origen - Ensamblaje",
+            "Medida de ancho",
+            "_allowlist"
+        ],
+        "allSpecificationsGroups": [
+            "Art\u00edculos para el hogar",
+            "ACL\u00b4s"
+        ],
+        "description": "Botella Hydra 2 En 1 De 24 Oz Tal destaca por su calidad y funcionalidad, siendo una opci\u00f3n confiable en cada uso. Pensado para facilitar la vida del consumidor, ofrece practicidad sin sacrificar la calidad.  Una compra inteligente que garantiza satisfacci\u00f3n en cada uso.",
+        "items": [
+            {
+                "itemId": "115384",
+                "name": "Botella Hydra 2 En 1 De 24 Oz Tal",
+                "nameComplete": "Botella Hydra 2 En 1 De 24 Oz Tal",
+                "complementName": "Botella Hydra 2 En 1 De 24 Oz Tal",
+                "ean": "0196557387876",
+                "referenceId": [
+                    {
+                        "Key": "RefId",
+                        "Value": "GTIN-0196557387876"
+                    }
+                ],
+                "measurementUnit": "un",
+                "unitMultiplier": 1.0,
+                "modalType": null,
+                "isKit": false,
+                "images": [
+                    {
+                        "imageId": "878956",
+                        "imageLabel": "GTIN-0196557387876-01",
+                        "imageTag": "<img src=\"~/arquivos/ids/878956-#width#-#height#/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860742330000\" width=\"#width#\" height=\"#height#\" alt=\"botella-hydra-2-en-1-de-24-oz-tal-0196557387876\" id=\"\" />",
+                        "imageUrl": "https://walmartsv.vteximg.com.br/arquivos/ids/878956/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860742330000",
+                        "imageText": "botella-hydra-2-en-1-de-24-oz-tal-0196557387876",
+                        "imageLastModified": "2026-05-14T20:07:54.2330000Z"
+                    },
+                    {
+                        "imageId": "878957",
+                        "imageLabel": "GTIN-0196557387876-02",
+                        "imageTag": "<img src=\"~/arquivos/ids/878957-#width#-#height#/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860745630000\" width=\"#width#\" height=\"#height#\" alt=\"botella-hydra-2-en-1-de-24-oz-tal-0196557387876\" id=\"\" />",
+                        "imageUrl": "https://walmartsv.vteximg.com.br/arquivos/ids/878957/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860745630000",
+                        "imageText": "botella-hydra-2-en-1-de-24-oz-tal-0196557387876",
+                        "imageLastModified": "2026-05-14T20:07:54.5630000Z"
+                    },
+                    {
+                        "imageId": "878958",
+                        "imageLabel": "GTIN-0196557387876-03",
+                        "imageTag": "<img src=\"~/arquivos/ids/878958-#width#-#height#/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860748900000\" width=\"#width#\" height=\"#height#\" alt=\"botella-hydra-2-en-1-de-24-oz-tal-0196557387876\" id=\"\" />",
+                        "imageUrl": "https://walmartsv.vteximg.com.br/arquivos/ids/878958/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860748900000",
+                        "imageText": "botella-hydra-2-en-1-de-24-oz-tal-0196557387876",
+                        "imageLastModified": "2026-05-14T20:07:54.8900000Z"
+                    },
+                    {
+                        "imageId": "878959",
+                        "imageLabel": "GTIN-0196557387876-04",
+                        "imageTag": "<img src=\"~/arquivos/ids/878959-#width#-#height#/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860751800000\" width=\"#width#\" height=\"#height#\" alt=\"botella-hydra-2-en-1-de-24-oz-tal-0196557387876\" id=\"\" />",
+                        "imageUrl": "https://walmartsv.vteximg.com.br/arquivos/ids/878959/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860751800000",
+                        "imageText": "botella-hydra-2-en-1-de-24-oz-tal-0196557387876",
+                        "imageLastModified": "2026-05-14T20:07:55.1800000Z"
+                    },
+                    {
+                        "imageId": "878960",
+                        "imageLabel": "GTIN-0196557387876-05",
+                        "imageTag": "<img src=\"~/arquivos/ids/878960-#width#-#height#/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860755400000\" width=\"#width#\" height=\"#height#\" alt=\"botella-hydra-2-en-1-de-24-oz-tal-0196557387876\" id=\"\" />",
+                        "imageUrl": "https://walmartsv.vteximg.com.br/arquivos/ids/878960/botella-hydra-2-en-1-de-24-oz-tal-0196557387876.jpg?v=639143860755400000",
+                        "imageText": "botella-hydra-2-en-1-de-24-oz-tal-0196557387876",
+                        "imageLastModified": "2026-05-14T20:07:55.5400000Z"
+                    }
+                ],
+                "sellers": [
+                    {
+                        "sellerId": "1",
+                        "sellerName": "walmartsv",
+                        "addToCartLink": "https://www.walmart.com.sv/checkout/cart/add?sku=115384&qty=1&seller=1&sc=1&price=0&cv=_&sc=1",
+                        "sellerDefault": true,
+                        "commertialOffer": {
+                            "DeliverySlaSamplesPerRegion": {},
+                            "Installments": [],
+                            "DiscountHighLight": [],
+                            "GiftSkuIds": [],
+                            "Teasers": [],
+                            "PromotionTeasers": [],
+                            "BuyTogether": [],
+                            "ItemMetadataAttachment": [],
+                            "Price": 0.0,
+                            "ListPrice": 0.0,
+                            "PriceWithoutDiscount": 0.0,
+                            "FullSellingPrice": null,
+                            "PriceToken": null,
+                            "RewardValue": 0.0,
+                            "PriceValidUntil": null,
+                            "AvailableQuantity": 0,
+                            "IsAvailable": false,
+                            "Tax": 0.0,
+                            "DeliverySlaSamples": [],
+                            "GetInfoErrorMessage": "Code: withoutPriceFulfillment | Status:error | Message: El \u00edtem Botella Hydra 2 En 1 De 24 Oz Tal no est\u00e1 disponible",
+                            "CacheVersionUsedToCallCheckout": "_",
+                            "PaymentOptions": {
+                                "installmentOptions": [],
+                                "paymentSystems": [],
+                                "payments": [],
+                                "giftCards": [],
+                                "giftCardMessages": [],
+                                "availableAccounts": [],
+                                "availableTokens": []
+                            }
+                        }
+                    }
+                ],
+                "Videos": [],
+                "estimatedDateArrival": null
+            }
+        ]
+    }
+]

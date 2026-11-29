@@ -1,0 +1,86 @@
+import type { Assessment, DailyPoint } from '../shared/analysis';
+import type { AppNotification, PricePoint, Product, ScrapeResult, Settings, StoreInfo } from '../shared/types';
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function req<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, ...rest } = init;
+  const res = await fetch('/api' + path, {
+    ...rest,
+    headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...rest.headers },
+    body: json !== undefined ? JSON.stringify(json) : rest.body,
+    credentials: 'same-origin',
+  });
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* empty */
+  }
+  if (res.status === 401 && path !== '/login') window.dispatchEvent(new Event('pt:unauthorized'));
+  if (!res.ok) throw new ApiError(data?.error ?? `Error ${res.status}`, res.status);
+  return data as T;
+}
+
+export interface ProductDetail {
+  product: Product;
+  histories: Record<string, PricePoint[]>;
+  series: DailyPoint[];
+  perListing: Record<string, (number | null)[]>;
+  assessment: Assessment;
+}
+
+export type Preview = ScrapeResult & { existingProductId: string | null };
+export type SettingsView = Settings & { hasApiKey: boolean };
+
+export const api = {
+  session: () => req<{ authed: boolean; passwordRequired: boolean }>('/session'),
+  login: (password: string) => req('/login', { method: 'POST', json: { password } }),
+  logout: () => req('/logout', { method: 'POST', json: {} }),
+  stores: () => req<StoreInfo[]>('/stores'),
+  preview: (url: string) => req<Preview>('/preview', { method: 'POST', json: { url } }),
+  products: () => req<Product[]>('/products'),
+  product: (id: string) => req<ProductDetail>(`/products/${id}`),
+  createProduct: (body: {
+    url?: string;
+    name?: string;
+    productId?: string;
+    preview?: Preview;
+    alerts?: { type: string; value?: number }[];
+    manualPrice?: number;
+  }) => req<Product>('/products', { method: 'POST', json: body }),
+  updateProduct: (id: string, body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>>) =>
+    req<Product>(`/products/${id}`, { method: 'PATCH', json: body }),
+  deleteProduct: (id: string) => req(`/products/${id}`, { method: 'DELETE' }),
+  refresh: (id: string) => req<ProductDetail>(`/products/${id}/refresh`, { method: 'POST', json: {} }),
+  backfill: (id: string) => req(`/products/${id}/backfill`, { method: 'POST', json: {} }),
+  backfillNow: (id: string) => req<ProductDetail>(`/products/${id}/backfill-now`, { method: 'POST', json: {} }),
+  deleteListing: (id: string, lid: string) => req<Product>(`/products/${id}/listings/${lid}`, { method: 'DELETE' }),
+  addPoint: (id: string, lid: string, body: { price: number; date?: string; regular?: number }) =>
+    req<ProductDetail>(`/products/${id}/listings/${lid}/points`, { method: 'POST', json: body }),
+  deletePoint: (id: string, lid: string, t: string) =>
+    req<ProductDetail>(`/products/${id}/listings/${lid}/points`, { method: 'DELETE', json: { t } }),
+  addAlert: (id: string, body: { type: string; value?: number }) => req<Product>(`/products/${id}/alerts`, { method: 'POST', json: body }),
+  updateAlert: (id: string, aid: string, body: { enabled?: boolean; value?: number; resetBase?: boolean }) =>
+    req<Product>(`/products/${id}/alerts/${aid}`, { method: 'PATCH', json: body }),
+  deleteAlert: (id: string, aid: string) => req<Product>(`/products/${id}/alerts/${aid}`, { method: 'DELETE' }),
+  notifications: () => req<AppNotification[]>('/notifications'),
+  markRead: (ids?: string[]) => req('/notifications/read', { method: 'POST', json: { ids } }),
+  clearNotifications: () => req('/notifications', { method: 'DELETE' }),
+  settings: () => req<SettingsView>('/settings'),
+  saveSettings: (s: Partial<Settings>) => req('/settings', { method: 'PUT', json: s }),
+  testWhatsApp: () => req<{ ok: boolean; detail: string }>('/test/whatsapp', { method: 'POST', json: {} }),
+  testPush: () => req<{ sent: number; failed: number }>('/test/push', { method: 'POST', json: {} }),
+  pushKey: () => req<{ publicKey: string }>('/push/key'),
+  subscribePush: (sub: PushSubscriptionJSON) => req('/push/subscribe', { method: 'POST', json: sub }),
+  unsubscribePush: (endpoint: string) => req('/push/unsubscribe', { method: 'POST', json: { endpoint } }),
+  status: () => req<{ cronLast: { at: string; checked: number; backfilled: number; via: string } | null }>('/status'),
+  checkAll: () => req<{ ok: boolean; status: number }>('/check-all', { method: 'POST', json: {} }),
+};
