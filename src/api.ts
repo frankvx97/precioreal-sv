@@ -1,5 +1,5 @@
 import type { Assessment, DailyPoint } from '../shared/analysis';
-import type { AppNotification, DiscoveryStep, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
+import type { AppNotification, CheckReport, CheckSchedule, DiscoveryStep, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -37,6 +37,10 @@ export interface ProductDetail {
   assessment: Assessment;
   job: ProductJob | null;
   scan: MarketScan | null;
+  /** Recent re-checks, newest first */
+  checks: CheckReport[];
+  /** Frequency from Settings, used when the product has none of its own */
+  defaultSchedule: CheckSchedule;
 }
 
 export type Preview = ScrapeResult & { existingProductId: string | null };
@@ -58,10 +62,14 @@ export const api = {
     alerts?: { type: string; value?: number }[];
     manualPrice?: number;
   }) => req<Product>('/products', { method: 'POST', json: body }),
-  updateProduct: (id: string, body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>>) =>
+  updateProduct: (
+    id: string,
+    body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>> & { schedule?: CheckSchedule | null },
+  ) =>
     req<Product>(`/products/${id}`, { method: 'PATCH', json: body }),
   deleteProduct: (id: string) => req(`/products/${id}`, { method: 'DELETE' }),
-  refresh: (id: string) => req<ProductDetail>(`/products/${id}/refresh`, { method: 'POST', json: {} }),
+  refresh: (id: string, listingIds?: string[]) =>
+    req<ProductDetail>(`/products/${id}/refresh`, { method: 'POST', json: listingIds ? { listingIds } : {} }),
   backfill: (id: string) => req<ProductDetail>(`/products/${id}/backfill`, { method: 'POST', json: {} }),
   discover: (id: string, steps: DiscoveryStep[]) =>
     req<ProductDetail>(`/products/${id}/discover`, { method: 'POST', json: { steps } }),

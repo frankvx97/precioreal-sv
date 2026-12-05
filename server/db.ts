@@ -1,5 +1,6 @@
 import { getStore } from '@netlify/blobs';
-import type { AppNotification, PricePoint, Product, Settings } from '../shared/types';
+import { DEFAULT_SCHEDULE, normalizeSchedule } from '../shared/schedule';
+import type { AppNotification, CheckReport, CheckSchedule, PricePoint, Product, Settings } from '../shared/types';
 
 /** Minimal KV interface so the logic can run against Netlify Blobs or memory (tests / scripts). */
 export interface KV {
@@ -68,6 +69,7 @@ export const DEFAULT_SETTINGS: Settings = {
   callmebotApiKey: '',
   pushEnabled: true,
   notifyErrors: true,
+  defaultSchedule: DEFAULT_SCHEDULE,
 };
 
 export async function listProducts(): Promise<Product[]> {
@@ -83,7 +85,19 @@ export async function saveProduct(p: Product) {
 }
 export async function deleteProduct(p: Product) {
   await Promise.all(p.listings.map((l) => db().history.del(l.id)));
+  await db().meta.del(checksKey(p.id));
   await db().products.del(p.id);
+}
+
+// ---- log of recent re-checks, per product (shown as "Revisiones" in the detail view) ----
+const checksKey = (productId: string) => `checks:${productId}`;
+const MAX_CHECKS = 40;
+export async function getChecks(productId: string): Promise<CheckReport[]> {
+  return (await db().meta.get<CheckReport[]>(checksKey(productId))) ?? [];
+}
+export async function addCheck(productId: string, r: CheckReport) {
+  const cur = await getChecks(productId);
+  await db().meta.set(checksKey(productId), [r, ...cur].slice(0, MAX_CHECKS));
 }
 
 export async function getHistory(listingId: string): Promise<PricePoint[]> {
@@ -99,8 +113,13 @@ export async function getHistories(p: Product): Promise<Record<string, PricePoin
 }
 
 export async function getSettings(): Promise<Settings> {
-  return { ...DEFAULT_SETTINGS, ...((await db().meta.get<Partial<Settings>>('settings')) ?? {}) };
+  const s = { ...DEFAULT_SETTINGS, ...((await db().meta.get<Partial<Settings>>('settings')) ?? {}) };
+  s.defaultSchedule = normalizeSchedule(s.defaultSchedule) ?? DEFAULT_SCHEDULE;
+  return s;
 }
+
+/** The frequency that applies to a product: its own, or the default from Settings. */
+export const scheduleFor = (p: Product, s: Settings): CheckSchedule => p.schedule ?? s.defaultSchedule;
 export const saveSettings = (s: Settings) => db().meta.set('settings', s);
 
 const NOTIF_KEY = 'notifications';

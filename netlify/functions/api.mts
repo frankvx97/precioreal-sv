@@ -5,6 +5,7 @@ import { clearCookie, isAuthed, passwordMatches, sessionCookie, workerToken } fr
 import {
   deleteProduct,
   db,
+  getChecks,
   getHistories,
   getHistory,
   getNotifications,
@@ -19,6 +20,7 @@ import {
   savePushSubs,
   saveSettings,
 } from '../../server/db';
+import { normalizeSchedule } from '../../shared/schedule';
 import { appUrl, getVapid, sendPush, sendWhatsApp } from '../../server/notify';
 import { STORES, normalizeUrl, scrapeUrl } from '../../server/stores';
 import { ALL_STEPS, type DiscoveryStep, deleteJobData, getJob, getScan, jobIsLive, queueJob } from '../../server/jobs';
@@ -40,7 +42,7 @@ async function body<T = any>(req: Request): Promise<T> {
   }
 }
 
-const ALERT_TYPES: AlertType[] = ['drop_amount', 'drop_percent', 'target', 'new_low', 'back_in_stock'];
+const ALERT_TYPES: AlertType[] = ['drop_amount', 'drop_percent', 'target', 'new_low', 'back_in_stock', 'price_change'];
 
 function buildAlert(input: any, currentBest: number | null): Alert {
   if (!ALERT_TYPES.includes(input?.type)) throw new BadRequest('Tipo de alerta inválido');
@@ -90,8 +92,18 @@ async function productDetail(p: Product) {
   const to = series[series.length - 1]?.day;
   const perListing: Record<string, (number | null)[]> = {};
   if (from && to) for (const l of p.listings) perListing[l.id] = dailySeries(histories[l.id] ?? [], from, to);
-  const [job, scan] = await Promise.all([getJob(p.id), getScan(p.id)]);
-  return { product: p, histories, series, perListing, assessment, job: publicJob(job), scan };
+  const [job, scan, checks, settings] = await Promise.all([getJob(p.id), getScan(p.id), getChecks(p.id), getSettings()]);
+  return {
+    product: p,
+    histories,
+    series,
+    perListing,
+    assessment,
+    job: publicJob(job),
+    scan,
+    checks,
+    defaultSchedule: settings.defaultSchedule,
+  };
 }
 
 /** A "running" job that stopped reporting was killed (timeout / failed start): show it as failed. */
@@ -199,6 +211,12 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         if (typeof b.notes === 'string') p.notes = b.notes.slice(0, 2000);
         if (typeof b.archived === 'boolean') p.archived = b.archived;
         if (typeof b.image === 'string') p.image = b.image;
+        if (b.schedule === null) delete p.schedule;
+        else if (b.schedule !== undefined) {
+          const sc = normalizeSchedule(b.schedule);
+          if (!sc) return err('Frecuencia inválida');
+          p.schedule = sc;
+        }
         await saveProduct(p);
         return json(p);
       }
@@ -210,7 +228,11 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     }
 
     if (seg[2] === 'refresh' && m === 'POST') {
-      await checkProduct(p);
+      // Opens each store link again and compares with the stored price (all stores, or the ones asked for).
+      const b = await body(req).catch(() => ({}) as any);
+      const ids = Array.isArray(b?.listingIds) ? p.listings.filter((l) => b.listingIds.includes(l.id)).map((l) => l.id) : undefined;
+      if (ids && !ids.length) return err('Tienda no encontrada', 404);
+      await checkProduct(p, { listingIds: ids, trigger: 'manual' });
       return json(await productDetail(p));
     }
     if (seg[2] === 'backfill' && m === 'POST') {
@@ -330,6 +352,11 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     if (typeof b.callmebotApiKey === 'string' && !b.callmebotApiKey.startsWith('••••')) s.callmebotApiKey = b.callmebotApiKey.trim();
     if (typeof b.pushEnabled === 'boolean') s.pushEnabled = b.pushEnabled;
     if (typeof b.notifyErrors === 'boolean') s.notifyErrors = b.notifyErrors;
+    if (b.defaultSchedule !== undefined) {
+      const sc = normalizeSchedule(b.defaultSchedule);
+      if (!sc) return err('Frecuencia inválida');
+      s.defaultSchedule = sc;
+    }
     await saveSettings(s);
     return json({ ok: true });
   }
