@@ -5,12 +5,15 @@ import { externalLinks } from '../../shared/model';
 import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
 import { Empty, Icon, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE, VerdictChip } from '../components/bits';
+import { CheckLog, CheckResultCard, ScheduleEditor, nextCheckText, reportSummary } from '../components/checks';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
 import { ago, fmtDay, money, navigate, pct, toast, useAsync } from '../util';
 
 export function ProductDetail({ id }: { id: string }) {
   const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refreshing, setRefreshing] = useState<false | 'all' | string>(false);
+  /** Show the result card after a re-check started from this screen */
+  const [showResult, setShowResult] = useState(false);
   const jobRunning = data?.job?.status === 'running';
 
   // While a discovery job runs in the background, poll its progress; reload everything when it ends.
@@ -55,11 +58,14 @@ export function ProductDetail({ id }: { id: string }) {
     ...marketInsights(data.scan, p.summary?.bestPrice ?? null, a.claimedRegular),
   ];
 
-  async function refresh() {
-    setRefreshing(true);
+  /** Opens the store link(s) again and compares with the saved price. */
+  async function refresh(listingId?: string) {
+    setRefreshing(listingId ?? 'all');
     try {
-      setData(await api.refresh(id));
-      toast('Precios actualizados');
+      const d = await api.refresh(id, listingId ? [listingId] : undefined);
+      setData(d);
+      setShowResult(true);
+      if (d.product.lastCheck) toast(reportSummary(d.product.lastCheck).text);
     } catch (e) {
       toast((e as Error).message, 'err');
     } finally {
@@ -74,19 +80,20 @@ export function ProductDetail({ id }: { id: string }) {
           {Icon.back}
         </button>
         <EditableName name={p.name} onSave={async (name) => setData({ ...data, product: await api.updateProduct(id, { name }) })} />
-        <button className="icon-btn" onClick={refresh} disabled={refreshing} aria-label="Revisar precio ahora" title="Revisar ahora">
+        <button className="icon-btn" onClick={() => refresh()} disabled={!!refreshing} aria-label="Refrescar precio" title="Refrescar precio">
           {refreshing ? <span className="spinner" /> : Icon.refresh}
         </button>
       </header>
       {refreshing && (
         <section className="card">
           <TimedProgress
-            active={refreshing}
-            expectedMs={6000 + 3000 * p.listings.length}
-            stages={['Conectando con las tiendas…', 'Leyendo precios…', 'Actualizando historial…']}
+            active={!!refreshing}
+            expectedMs={6000 + 3000 * (refreshing === 'all' ? p.listings.length : 1)}
+            stages={['Abriendo el enlace en la tienda…', 'Leyendo el precio…', 'Comparando con el precio guardado…']}
           />
         </section>
       )}
+      {!refreshing && showResult && p.lastCheck && <CheckResultCard report={p.lastCheck} onClose={() => setShowResult(false)} />}
       {data.job && <JobPanel job={data.job} onRetry={async (steps) => setData(await api.discover(id, steps))} />}
 
       <section className="hero card">
@@ -104,11 +111,16 @@ export function ProductDetail({ id }: { id: string }) {
               {delta < 0 ? '▼ Bajó' : '▲ Subió'} {money(Math.abs(delta))} {p.summary?.changedAt && `· ${fmtDay(p.summary.changedAt)}`}
             </div>
           )}
-          {bestListing && (
-            <a className="btn btn-ghost sm" href={bestListing.url} target="_blank" rel="noreferrer">
-              Ver en {bestListing.storeName} {Icon.ext}
-            </a>
-          )}
+          <div className="hero-actions">
+            <button className="btn btn-primary sm" onClick={() => refresh()} disabled={!!refreshing}>
+              {Icon.refresh} {refreshing === 'all' ? 'Revisando…' : 'Refrescar precio'}
+            </button>
+            {bestListing && (
+              <a className="btn btn-ghost sm" href={bestListing.url} target="_blank" rel="noreferrer">
+                Ver en {bestListing.storeName} {Icon.ext}
+              </a>
+            )}
+          </div>
         </div>
       </section>
 
@@ -170,7 +182,8 @@ export function ProductDetail({ id }: { id: string }) {
         </p>
       </section>
 
-      <Listings detail={data} onChange={setData} reload={reload} />
+      <Listings detail={data} onChange={setData} reload={reload} refreshing={refreshing} onRefresh={refresh} />
+      <Automation detail={data} onChange={setData} />
       <Market detail={data} onChange={setData} />
       <Alerts detail={data} onChange={(product) => setData({ ...data, product })} />
       <HistoryTable detail={data} onChange={setData} />
@@ -444,7 +457,19 @@ const BACKFILL_TEXT: Record<string, string> = {
   skipped: 'Sin historial importado',
 };
 
-function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: Detail) => void; reload: () => void }) {
+function Listings({
+  detail,
+  onChange,
+  reload,
+  refreshing,
+  onRefresh,
+}: {
+  detail: Detail;
+  onChange: (d: Detail) => void;
+  reload: () => void;
+  refreshing: false | string;
+  onRefresh: (listingId: string) => void;
+}) {
   const p = detail.product;
   const [busy, setBusy] = useState(false);
   return (
@@ -464,6 +489,8 @@ function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: 
               l={l}
               color={p.listings.length > 1 ? STORE_COLORS[p.listings.indexOf(l) % STORE_COLORS.length] : undefined}
               best={l.id === p.summary?.bestListingId && p.listings.length > 1}
+              checking={refreshing === l.id || refreshing === 'all'}
+              onCheck={p.listings.length > 1 && !refreshing ? () => onRefresh(l.id) : undefined}
               onRemove={
                 p.listings.length > 1
                   ? async () => {
@@ -499,7 +526,21 @@ function Listings({ detail, onChange, reload }: { detail: Detail; onChange: (d: 
   );
 }
 
-function ListingRow({ l, color, best, onRemove }: { l: Listing; color?: string; best: boolean; onRemove?: () => void }) {
+function ListingRow({
+  l,
+  color,
+  best,
+  checking,
+  onCheck,
+  onRemove,
+}: {
+  l: Listing;
+  color?: string;
+  best: boolean;
+  checking: boolean;
+  onCheck?: () => void;
+  onRemove?: () => void;
+}) {
   return (
     <li className="listing">
       <div className="listing-top">
@@ -514,7 +555,7 @@ function ListingRow({ l, color, best, onRemove }: { l: Listing; color?: string; 
       </div>
       <div className="listing-meta">
         {l.inStock === false && <span className="chip chip-warn chip-sm">Agotado</span>}
-        <span>Revisado {ago(l.lastCheckedAt)}</span>
+        <span>{checking ? 'Revisando…' : `Revisado ${ago(l.lastCheckedAt)}`}</span>
         <span>· {BACKFILL_TEXT[l.backfill?.status] ?? ''}{l.backfill?.found ? ` (${l.backfill.found} precios)` : ''}</span>
       </div>
       {l.lastError && <div className="callout callout-bad sm">Última revisión falló: {l.lastError}</div>}
@@ -522,6 +563,11 @@ function ListingRow({ l, color, best, onRemove }: { l: Listing; color?: string; 
         <a href={l.url} target="_blank" rel="noreferrer" className="link">
           Abrir en la tienda {Icon.ext}
         </a>
+        {onCheck && (
+          <button className="link" onClick={onCheck}>
+            Revisar solo esta tienda
+          </button>
+        )}
         {onRemove && (
           <button className="link danger" onClick={onRemove}>
             Quitar
@@ -529,6 +575,63 @@ function ListingRow({ l, color, best, onRemove }: { l: Listing; color?: string; 
         )}
       </div>
     </li>
+  );
+}
+
+/** Automatic re-check frequency, "notify me on any change", and the log of recent checks. */
+function Automation({ detail, onChange }: { detail: Detail; onChange: (d: Detail) => void }) {
+  const p = detail.product;
+  const [busy, setBusy] = useState(false);
+  const sched = p.schedule ?? detail.defaultSchedule;
+  const changeAlert = p.alerts.find((a) => a.type === 'price_change');
+
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    try {
+      await fn();
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card">
+      <h2>Revisión automática</h2>
+      <p className="hint">Cada cuánto abrimos el enlace de cada tienda para ver si el precio sigue igual o cambió.</p>
+      <ScheduleEditor
+        value={p.schedule ?? null}
+        fallback={detail.defaultSchedule}
+        disabled={busy}
+        onChange={(schedule) =>
+          run(async () => {
+            const product = await api.updateProduct(p.id, { schedule });
+            onChange({ ...detail, product });
+            toast('Frecuencia guardada');
+          })
+        }
+      />
+      <p className="hint">{nextCheckText(p, sched)}</p>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={!!changeAlert?.enabled}
+          disabled={busy}
+          onChange={(e) =>
+            run(async () => {
+              let product = p;
+              if (e.target.checked && !changeAlert) product = await api.addAlert(p.id, { type: 'price_change' });
+              else if (changeAlert) product = await api.updateAlert(p.id, changeAlert.id, { enabled: e.target.checked });
+              onChange({ ...detail, product });
+            })
+          }
+        />
+        Avisarme cada vez que el precio cambie (sube o baja)
+      </label>
+      <h3 className="subhead">Revisiones recientes</h3>
+      <CheckLog checks={detail.checks} />
+    </section>
   );
 }
 

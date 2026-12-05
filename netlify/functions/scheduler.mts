@@ -4,8 +4,8 @@ import { db } from '../../server/db';
 import { appUrl } from '../../server/notify';
 import { runCron } from '../../server/tracker';
 
-// Runs every 6 hours (UTC). Each listing is only re-checked once ~20h have passed (failed ones after 5h),
-// so in practice prices are read once a day with automatic retries.
+// Runs every 6 hours (UTC). Each listing is re-checked when its product's frequency says it's due
+// (daily by default; see shared/schedule.ts). Failed ones are retried after 5h.
 export default async () => {
   const res = await fetch(appUrl('/.netlify/functions/worker-background'), {
     method: 'POST',

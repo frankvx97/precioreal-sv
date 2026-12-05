@@ -1,17 +1,12 @@
 import { evaluateAlerts } from '../shared/alerts';
 import { dayKey, pickBestListing, summarize } from '../shared/analysis';
-import type { Listing, PricePoint, Product, ScrapeResult } from '../shared/types';
-import { getHistories, getHistory, getProduct, getSettings, listProducts, newId, saveHistory, saveProduct } from './db';
+import { compareCheck, isScheduleDue } from '../shared/schedule';
+import type { CheckReport, CheckSchedule, Listing, ListingCheck, PricePoint, Product, ScrapeResult } from '../shared/types';
+import { addCheck, getHistories, getHistory, getProduct, getSettings, listProducts, newId, saveHistory, saveProduct, scheduleFor } from './db';
 import { notify, type OutgoingNotification } from './notify';
 import { adapterFor, scrapeUrl } from './stores';
 import { mergeSignals } from './signals';
 import { archiveTokens, fetchSnapshot, listSnapshots, tsToIso } from './wayback';
-
-const HOUR = 3_600_000;
-/** Re-check a listing once it's this old (daily cadence). */
-export const CHECK_EVERY_MS = 20 * HOUR;
-/** Retry a failing listing sooner. */
-const RETRY_FAILED_MS = 5 * HOUR;
 
 export function newListing(url: string, r: ScrapeResult): Listing {
   const now = new Date().toISOString();
@@ -76,9 +71,13 @@ const anyInStock = (ls: Listing[]) => ls.some((l) => l.currentPrice != null && l
 
 /**
  * Re-scrapes the given listings of a product (all by default), records history, recomputes the summary,
- * evaluates alerts and sends notifications. Returns the updated product.
+ * evaluates alerts and sends notifications. Returns the updated product; `p.lastCheck` says, per store,
+ * whether the price stayed the same or changed.
  */
-export async function checkProduct(p: Product, opts: { listingIds?: string[]; silent?: boolean } = {}): Promise<Product> {
+export async function checkProduct(
+  p: Product,
+  opts: { listingIds?: string[]; silent?: boolean; trigger?: CheckReport['trigger'] } = {},
+): Promise<Product> {
   const targets = p.listings.filter((l) => !opts.listingIds || opts.listingIds.includes(l.id));
   const prevBest = p.summary?.bestPrice ?? pickBestListing(p.listings)?.currentPrice ?? null;
   const prevMin = p.summary?.minPrice ?? null;
@@ -87,10 +86,24 @@ export async function checkProduct(p: Product, opts: { listingIds?: string[]; si
   const settings = await getSettings();
 
   const histories = await getHistories(p);
+  const results: ListingCheck[] = [];
   await Promise.all(
     targets.map(async (l) => {
+      const before = { price: l.currentPrice, regular: l.regularPrice, stock: l.inStock };
       const r = await scrapeUrl(l.url);
       applyResult(l, r);
+      results.push({
+        listingId: l.id,
+        storeName: l.storeName,
+        status: compareCheck(before, { ok: r.ok, price: l.currentPrice, stock: l.inStock }),
+        before: before.price,
+        after: r.ok ? l.currentPrice : before.price,
+        regularBefore: before.regular,
+        regularAfter: r.ok ? l.regularPrice : before.regular,
+        stockBefore: before.stock,
+        stockAfter: r.ok ? l.inStock : before.stock,
+        ...(r.ok ? {} : { error: l.lastError ?? 'Error desconocido' }),
+      });
       const pt = pointFromResult(r);
       if (pt) {
         histories[l.id] = appendPoint(histories[l.id] ?? [], pt);
@@ -118,8 +131,13 @@ export async function checkProduct(p: Product, opts: { listingIds?: string[]; si
     prevMin,
     wasInStock,
     isInStock: anyInStock(p.listings),
+    changes: results,
   });
+  // Keep the listing order stable in the report.
+  results.sort((a, b) => p.listings.findIndex((l) => l.id === a.listingId) - p.listings.findIndex((l) => l.id === b.listingId));
+  p.lastCheck = { at: new Date().toISOString(), trigger: opts.trigger ?? 'auto', results };
   await saveProduct(p);
+  await addCheck(p.id, p.lastCheck);
   if (!opts.silent) {
     for (const t of triggered) notes.push({ title: t.title, body: t.body, productId: p.id, kind: 'alert' });
   }
@@ -132,10 +150,9 @@ export async function recomputeSummary(p: Product): Promise<Product> {
   return p;
 }
 
-export function isDue(l: Listing, now = Date.now()): boolean {
-  if (!l.lastCheckedAt) return true;
-  const age = now - Date.parse(l.lastCheckedAt);
-  return age >= (l.lastError ? RETRY_FAILED_MS : CHECK_EVERY_MS);
+/** Whether the cron should re-check this listing now, given the product's frequency. */
+export function isDue(l: Listing, schedule: CheckSchedule, now = Date.now()): boolean {
+  return isScheduleDue(l.lastCheckedAt, schedule, !!l.lastError, now);
 }
 
 /**
@@ -246,17 +263,21 @@ export async function backfillProduct(productId: string, deadline: number, onPro
   }
 }
 
-/** Daily job: check due listings, then use leftover time for history backfill. */
+/** Scheduled job: check listings that are due per their product's frequency, then use leftover time for history backfill. */
 export async function runCron(
   deadline: number,
   log: (s: string) => void = console.log,
   force = false,
 ): Promise<{ checked: number; backfilled: number }> {
   const products = (await listProducts()).filter((p) => !p.archived);
+  const settings = await getSettings();
   let checked = 0;
   // Oldest first so a short budget still rotates through everything.
   const due = products
-    .map((p) => ({ p, ids: p.listings.filter((l) => force || isDue(l)).map((l) => l.id) }))
+    .map((p) => {
+      const sched = scheduleFor(p, settings);
+      return { p, ids: p.listings.filter((l) => force || isDue(l, sched)).map((l) => l.id) };
+    })
     .filter((x) => x.ids.length)
     .sort((a, b) => (a.p.summary?.computedAt ?? '').localeCompare(b.p.summary?.computedAt ?? ''));
   const queue = [...due];
@@ -266,7 +287,7 @@ export async function runCron(
       try {
         // Re-read to pick up edits made since listProducts.
         const fresh = (await getProduct(p.id)) ?? p;
-        await checkProduct(fresh, { listingIds: ids });
+        await checkProduct(fresh, { listingIds: ids, trigger: 'auto' });
         checked++;
         log(`checked ${p.name}`);
       } catch (e) {

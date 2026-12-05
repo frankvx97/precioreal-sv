@@ -1439,3 +1439,100 @@ textarea.input {
   letter-spacing: 0.04em;
   color: var(--muted);
 }
+
+/* ---------- re-check result & automation ---------- */
+.check-result {
+  border-left-width: 4px;
+}
+.check-result.tone-good {
+  border-left-color: var(--good);
+}
+.check-result.tone-bad {
+  border-left-color: var(--bad);
+}
+.check-result.tone-warn {
+  border-left-color: var(--warn);
+}
+.check-result.tone-neutral {
+  border-left-color: var(--muted);
+}
+.check-result h2 {
+  margin-top: 4px;
+}
+.check-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.check-rows li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+.check-store {
+  font-weight: 600;
+  min-width: 0;
+}
+.check-prices {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.check-prices s {
+  color: var(--muted);
+}
+.check-rows .chip {
+  justify-self: start;
+}
+.check-err {
+  grid-column: 1 / -1;
+  color: var(--muted);
+}
+.hero-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.schedule-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 8px;
+}
+.schedule-editor > .select {
+  align-self: flex-start;
+}
+.schedule-custom {
+  flex-wrap: wrap;
+  margin: 0;
+}
+.schedule-custom .num {
+  width: 76px;
+}
+.check-log li {
+  grid-template-columns: auto auto 1fr;
+}
+.check-log .hist-day {
+  white-space: nowrap;
+  font-size: 13px;
+}
+.check-sum {
+  text-align: right;
+  font-weight: 600;
+}
+.check-sum.good {
+  color: var(--good);
+}
+.check-sum.bad {
+  color: var(--bad);
+}
+.check-sum.warn {
+  color: var(--warn);
+}
+.check-sum.neutral {
+  color: var(--muted);
+  font-weight: 500;
+}

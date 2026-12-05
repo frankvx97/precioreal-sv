@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Spinner } from '../components/bits';
+import { ScheduleEditor } from '../components/checks';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../push';
 import { ago, toast, useAsync } from '../util';
 
@@ -145,7 +146,24 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
 
       <section className="card">
         <h2>Revisión de precios</h2>
-        <p className="hint">Cada producto se revisa automáticamente una vez al día; si una tienda falla, se reintenta a las pocas horas.</p>
+        <p className="hint">
+          Frecuencia predeterminada: cada cuánto se abre el enlace de cada producto para ver si cambió el precio. Puedes cambiarla para un
+          producto en particular desde su detalle (sección «Revisión automática»). Si una tienda falla, se reintenta a las pocas horas.
+        </p>
+        {s && (
+          <ScheduleEditor
+            value={s.defaultSchedule}
+            disabled={busy === 'sched'}
+            onChange={(defaultSchedule) =>
+              run('sched', async () => {
+                if (!defaultSchedule) return;
+                await api.saveSettings({ defaultSchedule });
+                settings.setData({ ...s, defaultSchedule });
+                toast('Frecuencia guardada');
+              })
+            }
+          />
+        )}
         <p className="hint">
           Última revisión automática:{' '}
           {status.data?.cronLast ? `${ago(status.data.cronLast.at)} (${status.data.cronLast.checked} producto(s) revisados)` : 'todavía no ha corrido'}

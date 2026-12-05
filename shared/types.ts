@@ -118,7 +118,7 @@ export interface MarketScan {
   errors: { store: string; error: string }[];
 }
 
-export type AlertType = 'drop_amount' | 'drop_percent' | 'target' | 'new_low' | 'back_in_stock';
+export type AlertType = 'drop_amount' | 'drop_percent' | 'target' | 'new_low' | 'back_in_stock' | 'price_change';
 
 export interface Alert {
   id: string;
@@ -162,6 +162,38 @@ export interface ProductSummary {
   computedAt: string;
 }
 
+export type ScheduleUnit = 'day' | 'week' | 'month';
+
+/** How often a product is re-checked automatically. */
+export interface CheckSchedule {
+  /** 'manual' = only when the user taps "Refrescar" */
+  mode: 'auto' | 'manual';
+  every: number;
+  unit: ScheduleUnit;
+}
+
+export type ListingCheckStatus = 'same' | 'down' | 'up' | 'out_of_stock' | 'back_in_stock' | 'new' | 'error';
+
+/** What one re-check of a listing found, compared with the price stored before it. */
+export interface ListingCheck {
+  listingId: string;
+  storeName: string;
+  status: ListingCheckStatus;
+  before: number | null;
+  after: number | null;
+  regularBefore?: number | null;
+  regularAfter?: number | null;
+  stockBefore?: boolean | null;
+  stockAfter?: boolean | null;
+  error?: string;
+}
+
+export interface CheckReport {
+  at: string;
+  trigger: 'manual' | 'auto';
+  results: ListingCheck[];
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -170,6 +202,10 @@ export interface Product {
   listings: Listing[];
   alerts: Alert[];
   summary?: ProductSummary;
+  /** Automatic re-check frequency. Missing = follow Settings.defaultSchedule. */
+  schedule?: CheckSchedule;
+  /** Result of the most recent re-check (manual or automatic). */
+  lastCheck?: CheckReport;
   archived?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -193,6 +229,8 @@ export interface Settings {
   pushEnabled: boolean;
   /** Notify when a listing keeps failing to scrape */
   notifyErrors: boolean;
+  /** Frequency for products without their own schedule. */
+  defaultSchedule: CheckSchedule;
 }
 
 export interface ScrapeResult {

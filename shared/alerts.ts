@@ -1,4 +1,4 @@
-import type { Alert, AlertType } from './types';
+import type { Alert, AlertType, ListingCheck } from './types';
 
 export interface AlertContext {
   productName: string;
@@ -12,6 +12,8 @@ export interface AlertContext {
   /** Was any listing in stock before / after */
   wasInStock: boolean;
   isInStock: boolean;
+  /** Per-store results of this check (for "any change" alerts) */
+  changes?: ListingCheck[];
 }
 
 export interface Triggered {
@@ -35,6 +37,8 @@ export function describeAlert(a: Pick<Alert, 'type' | 'value' | 'basePrice'>): s
       return 'Nuevo mínimo histórico';
     case 'back_in_stock':
       return 'Vuelve a estar disponible';
+    case 'price_change':
+      return 'Cualquier cambio de precio (sube o baja)';
   }
 }
 
@@ -44,6 +48,7 @@ export const ALERT_TYPES: { type: AlertType; label: string; needsValue: boolean;
   { type: 'target', label: 'Precio objetivo', needsValue: true, unit: '$' },
   { type: 'new_low', label: 'Mínimo histórico', needsValue: false },
   { type: 'back_in_stock', label: 'Vuelve a haber stock', needsValue: false },
+  { type: 'price_change', label: 'Cualquier cambio de precio', needsValue: false },
 ];
 
 /**
@@ -105,6 +110,15 @@ export function evaluateAlerts(alerts: Alert[], ctx: AlertContext, now = new Dat
             `${money(newBest)}${where}. El mínimo anterior era ${money(ctx.prevMin)}.`,
           );
         }
+        break;
+      }
+      case 'price_change': {
+        const moved = (ctx.changes ?? []).filter((c) => c.before != null && c.after != null && Math.abs(c.after - c.before) >= 0.01);
+        if (!moved.length) break;
+        const lines = moved.map((c) => `${c.storeName}: ${money(c.before!)} → ${money(c.after!)}`);
+        const down = moved.every((c) => c.after! < c.before!);
+        const up = moved.every((c) => c.after! > c.before!);
+        fire(`${down ? '⬇️' : up ? '⬆️' : '↕️'} ${ctx.productName} cambió de precio`, lines.join('\n'));
         break;
       }
       case 'back_in_stock': {
