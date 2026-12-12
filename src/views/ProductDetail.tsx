@@ -3,10 +3,11 @@ import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
 import { marketInsights, signalInsights } from '../../shared/insights';
 import { contactLabel, isManual, isOfferExpired } from '../../shared/manual';
 import { externalLinks } from '../../shared/model';
-import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
+import type { AlertType, DiscoveryStep, HeroFit, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
 import { VERDICT_LABEL } from '../../shared/analysis';
 import { Empty, Icon, PriceGauge, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE } from '../components/bits';
+import { HeroPhoto } from '../components/hero';
 import { CheckLog, CheckResultCard, ScheduleEditor, nextCheckText, reportSummary } from '../components/checks';
 import { ManualEditForm, ManualPriceForm } from '../components/manual';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
@@ -31,6 +32,8 @@ function useCollapsingHero() {
       el.style.setProperty('--p', String(Math.min(1, y / (h * 0.75)).toFixed(3)));
       // iOS rubber band at the top: the photo stretches a little instead of leaving a gap.
       el.style.setProperty('--pull', String(Math.max(0, -window.scrollY)));
+      // Past this point the bar has its own blurred background: the buttons follow the theme, not the photo.
+      el.toggleAttribute('data-scrolled', y > h * 0.45);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -48,6 +51,8 @@ function useCollapsingHero() {
 export function ProductDetail({ id }: { id: string }) {
   const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id], `product:${id}`);
   const rootRef = useCollapsingHero();
+  /** Light photo behind the top buttons → dark buttons (until the page scrolls under the bar). */
+  const [tone, setTone] = useState<'light' | 'dark'>('dark');
   const [refreshing, setRefreshing] = useState<false | 'all' | string>(false);
   /** Show the result card after a re-check started from this screen */
   const [showResult, setShowResult] = useState(false);
@@ -112,11 +117,24 @@ export function ProductDetail({ id }: { id: string }) {
     }
   }
 
+  /** Header photo or fit: shown at once, saved behind; back to what it was if saving fails. */
+  async function saveHero(body: { heroImage?: string | null; heroFit?: HeroFit | null }, optimistic: Partial<Detail['product']>) {
+    const prev = data!;
+    setData({ ...prev, product: { ...prev.product, ...optimistic } });
+    try {
+      const product = await api.updateProduct(id, body);
+      setData((d) => (d ? { ...d, product } : d));
+    } catch (e) {
+      setData(prev);
+      toast((e as Error).message, 'err');
+    }
+  }
+
   const stats = a.statsAll;
   const back = () => (history.state?.i > 0 ? history.back() : navigate('/'));
 
   return (
-    <div className="page detail" ref={rootRef}>
+    <div className="page detail" ref={rootRef} data-tone={tone}>
       <header className="detail-bar">
         <div className="detail-bar-blur" aria-hidden>
           <i />
@@ -141,14 +159,14 @@ export function ProductDetail({ id }: { id: string }) {
       </header>
 
       <HeroPhoto
-        product={p}
-        onPick={async (heroImage) => {
-          const prev = p;
-          setData({ ...data, product: { ...p, heroImage: heroImage ?? undefined } });
+        detail={data}
+        onTone={setTone}
+        onPick={(heroImage) => saveHero({ heroImage }, { heroImage: heroImage ?? undefined })}
+        onFit={(heroFit) => saveHero({ heroFit }, { heroFit: heroFit ?? undefined })}
+        onSearch={async () => {
           try {
-            setData({ ...data, product: await api.updateProduct(id, { heroImage }) });
+            setData(await api.discover(id, ['market']));
           } catch (e) {
-            setData({ ...data, product: prev });
             toast((e as Error).message, 'err');
           }
         }}
@@ -531,70 +549,6 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
   );
 }
 
-/** Every distinct photo the stores list for this product, the list thumbnail first. */
-function productPhotos(p: Detail['product']): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const u of [p.image, ...p.listings.flatMap((l) => l.images ?? [l.image])]) {
-    if (!u) continue;
-    const key = u.replace(/[?#].*$/, '');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(u);
-  }
-  return out;
-}
-
-/**
- * Full-bleed photo at the top of the product page: one photo, the store's first by default. When the stores list
- * more than one, "Cambiar foto" opens a strip to pick another (the list keeps the store's main photo).
- */
-function HeroPhoto({ product: p, onPick }: { product: Detail['product']; onPick: (url: string | null) => Promise<void> }) {
-  const photos = productPhotos(p);
-  const current = p.heroImage ?? p.image;
-  const [failed, setFailed] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const src = current && current !== failed ? current : photos.find((u) => u !== failed);
-  return (
-    <>
-      <div className={`detail-hero${src ? '' : ' empty'}`}>
-        {src ? (
-          <img key={src} className="detail-himg" src={src} alt={p.name} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
-        ) : (
-          <span className="detail-noimg" aria-hidden>
-            {Icon.box}
-          </span>
-        )}
-        {photos.length > 1 && !open && (
-          <button type="button" className="photo-btn glass-btn" aria-expanded={false} onClick={() => setOpen(true)}>
-            {Icon.photos}
-            <span>Cambiar foto</span>
-          </button>
-        )}
-        {open && (
-          <div className="photo-picker" role="group" aria-label="Elige la foto del encabezado" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
-            {photos.map((u, i) => (
-              <button
-                key={u}
-                type="button"
-                className={u === src ? 'on' : ''}
-                aria-pressed={u === src}
-                autoFocus={u === src}
-                onClick={async () => {
-                  setOpen(false);
-                  if (u !== src) await onPick(u === p.image ? null : u);
-                }}
-              >
-                <img src={u} alt={`Foto ${i + 1} de ${photos.length}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-    </>
-  );
-}
-
 function EditableName({ name, onSave }: { name: string; onSave: (n: string) => Promise<void> }) {
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState(name);
@@ -754,12 +708,12 @@ function ListingRow({
         </a>
         {onCheck && (
           <button className="link" onClick={onCheck}>
-            Revisar solo esta tienda
+            Revisar ahora
           </button>
         )}
         {onRemove && (
-          <button className="link danger" onClick={onRemove}>
-            Quitar
+          <button className="icon-btn sm listing-remove" onClick={onRemove} aria-label={`Quitar ${l.storeName}`} title="Quitar tienda">
+            {Icon.trash}
           </button>
         )}
       </div>
@@ -852,14 +806,14 @@ function ManualListingRow({
             </a>
           )}
           <button className="link" onClick={() => setOpen('price')}>
-            Actualizar precio
+            Nuevo precio
           </button>
           <button className="link" onClick={() => setOpen('edit')}>
             Editar
           </button>
           {onRemove && (
-            <button className="link danger" onClick={onRemove}>
-              Quitar
+            <button className="icon-btn sm listing-remove" onClick={onRemove} aria-label={`Quitar ${l.storeName}`} title="Quitar tienda">
+              {Icon.trash}
             </button>
           )}
         </div>

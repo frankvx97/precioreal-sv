@@ -155,16 +155,21 @@ export async function listUserIds(): Promise<string[]> {
 // ---- profile: last time the person opened the app (the cron pauses people who stopped using it) ----
 export interface Profile {
   email?: string;
+  /** Name the person chose to show (the account only has an email). */
+  name?: string;
+  /** Small square photo as a data: URL, resized in the browser. Missing = initials. */
+  avatar?: string;
   firstSeenAt: string;
   lastSeenAt: string;
 }
 export const getProfile = (u: UserDB) => u.meta.get<Profile>('profile');
+export const saveProfile = (u: UserDB, p: Profile) => u.meta.set('profile', p);
 /** Records a visit. Writes at most every 12 h. */
 export async function touchProfile(u: UserDB, email?: string): Promise<Profile> {
   const now = new Date().toISOString();
   const cur = await getProfile(u);
   if (cur && cur.email === email && Date.now() - Date.parse(cur.lastSeenAt) < 12 * 3600_000) return cur;
-  const next: Profile = { email, firstSeenAt: cur?.firstSeenAt ?? now, lastSeenAt: now };
+  const next: Profile = { ...cur, email, firstSeenAt: cur?.firstSeenAt ?? now, lastSeenAt: now };
   await u.meta.set('profile', next);
   return next;
 }

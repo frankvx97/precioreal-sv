@@ -1,3 +1,4 @@
+import { initials } from '../look';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { VERDICT_LABEL } from '../../shared/analysis';
 import type { Verdict } from '../../shared/types';
@@ -125,6 +126,14 @@ export function Segmented<K extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+export function Avatar({ name, email, src, size = 40 }: { name?: string | null; email?: string | null; src?: string | null; size?: number }) {
+  return (
+    <span className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.38) }} aria-hidden>
+      {src ? <img src={src} alt="" width={size} height={size} /> : initials(name, email)}
+    </span>
   );
 }
 

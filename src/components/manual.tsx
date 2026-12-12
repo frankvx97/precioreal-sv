@@ -244,7 +244,7 @@ export function ManualStoreForm({
   );
 }
 
-/** "Actualizar precio" for a manual store: a new photo or typed price. */
+/** "Nuevo precio" for a manual store: a new photo or typed price. */
 export function ManualPriceForm({
   current,
   onSave,

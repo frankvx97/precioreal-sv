@@ -21,11 +21,14 @@ import {
   saveProduct,
   savePushSubs,
   saveSettings,
+  saveProfile,
   touchProfile,
   type UserDB,
 } from '../../server/db';
 import { isExempt, limits } from '../../server/limits';
 import { normalizeSchedule } from '../../shared/schedule';
+import { isKnownPhoto } from '../../shared/photos';
+import { BROWSER_HEADERS } from '../../server/http';
 import { appUrl, getVapid, sendPush, sendWhatsApp } from '../../server/notify';
 import { STORES, normalizeUrl, scrapeUrl } from '../../server/stores';
 import { ALL_STEPS, type DiscoveryStep, deleteJobData, getJob, getScan, jobIsLive, queueJob } from '../../server/jobs';
@@ -155,11 +158,27 @@ async function route(req: Request, ctx: Context): Promise<Response> {
   const lim = limits();
   const exempt = isExempt(user.email);
 
+  if (path === '/me' && m === 'PATCH') {
+    const b = await body<{ name?: string | null; avatar?: string | null }>(req);
+    const profile = await touchProfile(u, user.email);
+    if (b.name === null || (typeof b.name === 'string' && !b.name.trim())) delete profile.name;
+    else if (typeof b.name === 'string') profile.name = b.name.trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (b.avatar === null) delete profile.avatar;
+    else if (typeof b.avatar === 'string') {
+      // A small square the browser already resized (see src/views/Settings.tsx), not the original photo.
+      if (!/^data:image\/(jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(b.avatar) || b.avatar.length > 60_000) return err('Foto inválida');
+      profile.avatar = b.avatar;
+    }
+    await saveProfile(u, profile);
+    return json({ name: profile.name ?? null, avatar: profile.avatar ?? null });
+  }
   if (path === '/me') {
     const [profile, products] = await Promise.all([touchProfile(u, user.email), listProducts(u)]);
     return json({
       id: user.id,
       email: user.email ?? null,
+      name: profile.name ?? null,
+      avatar: profile.avatar ?? null,
       since: profile.firstSeenAt,
       limits: { ...lim, exempt },
       usage: { activeProducts: products.filter((p) => !p.archived).length },
@@ -249,6 +268,23 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     const p = await getProduct(u, seg[1]);
     if (!p) return err('Producto no encontrado', 404);
 
+    // Same-origin copy of one of the product's photos, so the page can read its pixels (background colour,
+    // brightness behind the buttons) when the store's server doesn't allow it. Only known photos: no open proxy.
+    if (seg[2] === 'photo' && seg.length === 3 && m === 'GET') {
+      const src = new URL(req.url).searchParams.get('u') ?? '';
+      if (!isKnownPhoto(p, await getScan(u, p.id), src)) return err('Foto desconocida', 404);
+      try {
+        const r = await fetch(src, { headers: { ...BROWSER_HEADERS, Accept: 'image/avif,image/webp,image/*;q=0.8' }, signal: AbortSignal.timeout(8000) });
+        const type = r.headers.get('content-type') ?? '';
+        if (!r.ok || !type.startsWith('image/')) return err('No se pudo abrir la foto', 502);
+        const bytes = await r.arrayBuffer();
+        if (bytes.byteLength > 8 * 1024 * 1024) return err('Foto demasiado grande', 413);
+        return new Response(bytes, { headers: { 'content-type': type, 'cache-control': 'private, max-age=604800' } });
+      } catch {
+        return err('No se pudo abrir la foto', 502);
+      }
+    }
+
     if (seg.length === 2) {
       if (m === 'GET') return json(await productDetail(u, p));
       if (m === 'PATCH') {
@@ -264,12 +300,14 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         }
         if (typeof b.image === 'string') p.image = b.image;
         // Header photo: one of the stores' photos (or null to go back to the default).
+        // Header photo: one of the stores' photos, or of the same model in another store (null = default).
         if (b.heroImage === null) delete p.heroImage;
         else if (typeof b.heroImage === 'string') {
-          const known = new Set([p.image, ...p.listings.flatMap((l) => [l.image, ...(l.images ?? [])])]);
-          if (!known.has(b.heroImage)) return err('Esa imagen no es de ninguna tienda del producto');
+          if (!isKnownPhoto(p, await getScan(u, p.id), b.heroImage)) return err('Esa imagen no es de ninguna tienda del producto');
           p.heroImage = b.heroImage;
         }
+        if (b.heroFit === null) delete p.heroFit;
+        else if (b.heroFit === 'cover' || b.heroFit === 'contain') p.heroFit = b.heroFit;
         if (b.schedule === null) delete p.schedule;
         else if (b.schedule !== undefined) {
           const sc = normalizeSchedule(b.schedule);

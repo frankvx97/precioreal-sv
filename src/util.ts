@@ -48,7 +48,8 @@ if ((history.state as { i?: number } | null)?.i == null) history.replaceState({ 
 const scrolls = new Map<number, number>();
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
-const depth = (path: string) => (path.startsWith('/p/') ? 1 : 0);
+/** Tabs (products, notices) are the root; a product, adding one and account settings stack on top. */
+const depth = (path: string) => (/^\/(p\/|agregar|share|ajustes)/.test(path) ? 1 : 0);
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Renders the new route, inside a view transition when the browser has them (push / pop like a native stack). */

@@ -211,6 +211,8 @@ export interface Product {
   image?: string;
   /** Photo for the product page header, chosen by the person among the stores' photos. Missing = `image`. */
   heroImage?: string;
+  /** How the header photo sits: fill the header (cropped) or fit whole. Missing = decided from the photo. */
+  heroFit?: HeroFit;
   notes?: string;
   listings: Listing[];
   alerts: Alert[];
@@ -234,6 +236,8 @@ export interface AppNotification {
   read: boolean;
   url?: string;
 }
+
+export type HeroFit = 'cover' | 'contain';
 
 export interface Settings {
   whatsappEnabled: boolean;

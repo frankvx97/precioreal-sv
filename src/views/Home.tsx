@@ -17,7 +17,7 @@ const SORTS: { key: Sort; label: string }[] = [
 /** Remembered while the app is open, so coming back from a product keeps the same order. */
 let lastSort: Sort = 'recent';
 
-export function Home() {
+export function Home({ account }: { account?: React.ReactNode }) {
   const { data, error, loading, reload } = useAsync(() => api.products(), [], 'products');
   const [q, setQ] = useState('');
   const [sort, setSortState] = useState<Sort>(lastSort);
@@ -51,6 +51,7 @@ export function Home() {
         <button className="btn btn-primary hide-mobile" onClick={() => navigate('/agregar')}>
           {Icon.plus} Agregar
         </button>
+        {account}
       </header>
 
       {data && data.length > 0 && (
