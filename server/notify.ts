@@ -1,6 +1,6 @@
 import * as webpush from 'web-push';
 import type { AppNotification, Settings } from '../shared/types';
-import { addNotifications, db, getPushSubs, getSettings, newId, savePushSubs } from './db';
+import { addNotifications, getPushSubs, getSettings, newId, rootDB, savePushSubs, type UserDB } from './db';
 
 export interface OutgoingNotification {
   title: string;
@@ -21,14 +21,17 @@ interface Vapid {
   privateKey: string;
 }
 
-/** VAPID keys are generated once and kept in Blobs, so push works without manual env setup. */
+/**
+ * VAPID keys are generated once and kept in Blobs, so push works without manual env setup. They identify the
+ * app (not a person), so they are app-wide; each person's subscriptions live in their own folder.
+ */
 export async function getVapid(): Promise<Vapid> {
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY)
     return { publicKey: process.env.VAPID_PUBLIC_KEY, privateKey: process.env.VAPID_PRIVATE_KEY };
-  const existing = await db().meta.get<Vapid>('vapid');
+  const existing = await rootDB().meta.get<Vapid>('vapid');
   if (existing) return existing;
   const keys = webpush.generateVAPIDKeys();
-  await db().meta.set('vapid', keys);
+  await rootDB().meta.set('vapid', keys);
   return keys;
 }
 
@@ -48,8 +51,8 @@ export async function sendWhatsApp(settings: Settings, text: string): Promise<{ 
   }
 }
 
-export async function sendPush(title: string, body: string, url: string): Promise<{ sent: number; failed: number }> {
-  const subs = await getPushSubs();
+export async function sendPush(u: UserDB, title: string, body: string, url: string): Promise<{ sent: number; failed: number }> {
+  const subs = await getPushSubs(u);
   if (!subs.length) return { sent: 0, failed: 0 };
   const vapid = await getVapid();
   webpush.setVapidDetails('mailto:alertas@pricetracker-sv.local', vapid.publicKey, vapid.privateKey);
@@ -67,15 +70,16 @@ export async function sendPush(title: string, body: string, url: string): Promis
       if (e?.statusCode !== 404 && e?.statusCode !== 410) keep.push(s);
     }
   }
-  if (keep.length !== subs.length) await savePushSubs(keep);
+  if (keep.length !== subs.length) await savePushSubs(u, keep);
   return { sent, failed };
 }
 
-/** Stores notifications in the in-app panel and fans out to WhatsApp / push. */
-export async function notify(items: OutgoingNotification[]): Promise<void> {
+/** Stores notifications in the person's in-app panel and fans out to their WhatsApp / push. */
+export async function notify(u: UserDB, items: OutgoingNotification[]): Promise<void> {
   if (!items.length) return;
   const now = new Date().toISOString();
   await addNotifications(
+    u,
     items.map((n) => ({
       id: newId(),
       createdAt: now,
@@ -89,7 +93,7 @@ export async function notify(items: OutgoingNotification[]): Promise<void> {
   );
   const external = items.filter((n) => n.external !== false);
   if (!external.length) return;
-  const settings = await getSettings();
+  const settings = await getSettings(u);
   if (settings.whatsappEnabled) {
     // CallMeBot rate-limits; send one combined message per run.
     const text = external
@@ -100,7 +104,7 @@ export async function notify(items: OutgoingNotification[]): Promise<void> {
   }
   for (const n of external) {
     if (settings.pushEnabled) {
-      await sendPush(n.title, n.body, n.productId ? `/p/${n.productId}` : '/notificaciones').catch((e) =>
+      await sendPush(u, n.title, n.body, n.productId ? `/p/${n.productId}` : '/notificaciones').catch((e) =>
         console.warn('push failed', e),
       );
     }

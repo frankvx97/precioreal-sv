@@ -1,5 +1,5 @@
 import type { DiscoveryStep, JobStep, MarketScan, Product, ProductJob } from '../shared/types';
-import { db, getProduct, saveProduct } from './db';
+import { getProduct, saveProduct, type UserDB } from './db';
 import { imageLastModified, mergeSignals } from './signals';
 import { backfillProduct, recomputeSummary } from './tracker';
 
@@ -15,11 +15,11 @@ const LABELS: Record<DiscoveryStep, string> = {
 const jobKey = (id: string) => `job:${id}`;
 const scanKey = (id: string) => `scan:${id}`;
 
-export const getJob = (productId: string) => db().meta.get<ProductJob>(jobKey(productId));
-export const getScan = (productId: string) => db().meta.get<MarketScan>(scanKey(productId));
-export const saveScan = (productId: string, s: MarketScan) => db().meta.set(scanKey(productId), s);
-export async function deleteJobData(productId: string) {
-  await Promise.all([db().meta.del(jobKey(productId)), db().meta.del(scanKey(productId))]);
+export const getJob = (u: UserDB, productId: string) => u.meta.get<ProductJob>(jobKey(productId));
+export const getScan = (u: UserDB, productId: string) => u.meta.get<MarketScan>(scanKey(productId));
+export const saveScan = (u: UserDB, productId: string, s: MarketScan) => u.meta.set(scanKey(productId), s);
+export async function deleteJobData(u: UserDB, productId: string) {
+  await Promise.all([u.meta.del(jobKey(productId)), u.meta.del(scanKey(productId))]);
 }
 
 /**
@@ -32,7 +32,7 @@ export const jobIsLive = (j: ProductJob | null | undefined) =>
   !!j && j.status === 'running' && Date.now() - Date.parse(j.updatedAt) < STALE_MS;
 
 /** Creates the job record right away so the UI shows progress before the background function starts. */
-export async function queueJob(productId: string, steps: DiscoveryStep[]): Promise<ProductJob> {
+export async function queueJob(u: UserDB, productId: string, steps: DiscoveryStep[]): Promise<ProductJob> {
   const now = new Date().toISOString();
   const job: ProductJob = {
     productId,
@@ -41,7 +41,7 @@ export async function queueJob(productId: string, steps: DiscoveryStep[]): Promi
     updatedAt: now,
     steps: steps.map((k) => ({ key: k, label: LABELS[k], status: 'pending' })),
   };
-  await db().meta.set(jobKey(productId), job);
+  await u.meta.set(jobKey(productId), job);
   return job;
 }
 
@@ -51,7 +51,10 @@ class JobTracker {
   /** Writes are chained so a slow early write can never overwrite a newer one. */
   private chain: Promise<void> = Promise.resolve();
   private heartbeat: ReturnType<typeof setInterval>;
-  constructor(public job: ProductJob) {
+  constructor(
+    private u: UserDB,
+    public job: ProductJob,
+  ) {
     this.heartbeat = setInterval(() => void this.flush(), HEARTBEAT_MS);
   }
 
@@ -72,7 +75,7 @@ class JobTracker {
     this.chain = this.chain.then(async () => {
       this.job.updatedAt = new Date().toISOString();
       try {
-        await db().meta.set(jobKey(this.job.productId), this.job);
+        await this.u.meta.set(jobKey(this.job.productId), this.job);
       } catch (e) {
         console.warn('job write failed', (e as Error).message);
       }
@@ -89,16 +92,16 @@ class JobTracker {
 }
 
 /** Re-reads the product and applies a change, so concurrent edits from the UI aren't lost. */
-async function patchProduct(id: string, fn: (p: Product) => void | Promise<void>) {
-  const p = await getProduct(id);
+async function patchProduct(u: UserDB, id: string, fn: (p: Product) => void | Promise<void>) {
+  const p = await getProduct(u, id);
   if (!p) return null;
   await fn(p);
-  await saveProduct(p);
+  await saveProduct(u, p);
   return p;
 }
 
-async function stepSignals(t: JobTracker, productId: string) {
-  const p = await getProduct(productId);
+async function stepSignals(u: UserDB, t: JobTracker, productId: string) {
+  const p = await getProduct(u, productId);
   if (!p) return;
   const targets = p.listings.filter((l) => l.image && !l.signals?.imageDate && !l.signals?.releaseDate);
   await t.update('signals', { status: 'running', done: 0, total: Math.max(targets.length, 1) }, true);
@@ -111,20 +114,20 @@ async function stepSignals(t: JobTracker, productId: string) {
     await t.update('signals', { done: ++i });
   }
   if (Object.keys(found).length) {
-    await patchProduct(productId, (fresh) => {
+    await patchProduct(u, productId, (fresh) => {
       for (const l of fresh.listings) if (found[l.id]) l.signals = mergeSignals(l.signals, { imageDate: found[l.id] });
     });
   }
   await t.update('signals', { status: 'done', done: targets.length, total: Math.max(targets.length, 1), detail: undefined }, true);
 }
 
-async function stepMarket(t: JobTracker, productId: string) {
-  const p = await getProduct(productId);
+async function stepMarket(u: UserDB, t: JobTracker, productId: string) {
+  const p = await getProduct(u, productId);
   if (!p) return;
   await t.update('market', { status: 'running', done: 0, total: undefined, detail: 'Preparando búsqueda' }, true);
   const { runMarketScan } = await import('./market');
   const scan = await runMarketScan(p, (done, total, name) => t.update('market', { done, total, detail: name }));
-  await saveScan(productId, scan);
+  await saveScan(u, productId, scan);
   const n = scan.sv.length + scan.us.length;
   await t.update(
     'market',
@@ -133,11 +136,11 @@ async function stepMarket(t: JobTracker, productId: string) {
   );
 }
 
-async function stepArchive(t: JobTracker, productId: string, deadline: number) {
+async function stepArchive(u: UserDB, t: JobTracker, productId: string, deadline: number) {
   await t.update('archive', { status: 'running', detail: 'Buscando en Internet Archive' }, true);
   // Progress across listings: each listing reports processed/total of its own queue.
   const per: Record<string, { processed: number; total: number; found: number }> = {};
-  await backfillProduct(productId, deadline, (x) => {
+  await backfillProduct(u, productId, deadline, (x) => {
     if (x.total) per[x.listingId] = { processed: x.processed, total: x.total, found: x.found };
     const vals = Object.values(per);
     const total = vals.reduce((a, v) => a + v.total, 0);
@@ -148,7 +151,7 @@ async function stepArchive(t: JobTracker, productId: string, deadline: number) {
       detail: `${x.storeName}: ${x.detail ?? ''}`.trim(),
     });
   });
-  const p = await getProduct(productId);
+  const p = await getProduct(u, productId);
   const states = p?.listings.map((l) => l.backfill?.status) ?? [];
   const found = p?.listings.reduce((a, l) => a + (l.backfill?.found ?? 0), 0) ?? 0;
   const unfinished = states.some((s) => s === 'pending' || s === 'running');
@@ -172,23 +175,23 @@ async function stepArchive(t: JobTracker, productId: string, deadline: number) {
 }
 
 /** Runs the discovery steps for a product, reporting progress in its job record. */
-export async function runDiscovery(productId: string, steps: DiscoveryStep[], deadline: number): Promise<void> {
-  let job = await getJob(productId);
-  if (!job || job.status !== 'running' || steps.some((s) => !job!.steps.find((x) => x.key === s))) job = await queueJob(productId, steps);
-  const t = new JobTracker(job);
+export async function runDiscovery(u: UserDB, productId: string, steps: DiscoveryStep[], deadline: number): Promise<void> {
+  let job = await getJob(u, productId);
+  if (!job || job.status !== 'running' || steps.some((s) => !job!.steps.find((x) => x.key === s))) job = await queueJob(u, productId, steps);
+  const t = new JobTracker(u, job);
   try {
     for (const key of steps) {
       try {
-        if (key === 'signals') await stepSignals(t, productId);
-        else if (key === 'market') await stepMarket(t, productId);
-        else if (key === 'archive') await stepArchive(t, productId, deadline);
+        if (key === 'signals') await stepSignals(u, t, productId);
+        else if (key === 'market') await stepMarket(u, t, productId);
+        else if (key === 'archive') await stepArchive(u, t, productId, deadline);
       } catch (e) {
         console.error('discovery step failed', key, e);
         await t.update(key, { status: 'error', error: `Error inesperado (${(e as Error).message}); inténtalo de nuevo`, detail: undefined }, true);
       }
     }
     // Signals/backfill can change the verdict.
-    await patchProduct(productId, async (p) => void (await recomputeSummary(p))).catch(() => {});
+    await patchProduct(u, productId, async (p) => void (await recomputeSummary(u, p))).catch(() => {});
   } finally {
     await t.finish();
   }

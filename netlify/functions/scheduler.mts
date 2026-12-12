@@ -1,11 +1,10 @@
 import type { Config } from '@netlify/functions';
 import { workerToken } from '../../server/auth';
-import { db } from '../../server/db';
 import { appUrl } from '../../server/notify';
 import { runCron } from '../../server/tracker';
 
-// Runs every 6 hours (UTC). Each listing is re-checked when its product's frequency says it's due
-// (daily by default; see shared/schedule.ts). Failed ones are retried after 5h.
+// Runs every 6 hours (UTC) and checks the products of every person. Each listing is re-checked when its
+// product's frequency says it's due (daily by default; see shared/schedule.ts). Failed ones are retried after 5h.
 export default async () => {
   const res = await fetch(appUrl('/.netlify/functions/worker-background'), {
     method: 'POST',
@@ -21,8 +20,8 @@ export default async () => {
   }
   // Fallback: do as much as fits in the 30s scheduled-function limit.
   console.log('background worker unavailable (status', res?.status, '), running inline');
-  const r = await runCron(Date.now() + 24_000);
-  await db().meta.set('cron-last', { at: new Date().toISOString(), ...r, via: 'scheduled' });
+  const r = await runCron(Date.now() + 24_000, { via: 'scheduled' });
+  console.log('cron done', r);
 };
 
 export const config: Config = { schedule: '0 0,6,12,18 * * *' };
