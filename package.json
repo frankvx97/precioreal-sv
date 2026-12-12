@@ -2,6 +2,7 @@
   "name": "pricetracker-sv",
   "private": true,
   "version": "1.0.0",
+  "packageManager": "pnpm@10.28.0",
   "type": "module",
   "scripts": {
     "dev": "netlify dev",
