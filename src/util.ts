@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 
 export const money = (n: number | null | undefined, opts: { cents?: boolean } = {}) => {
   if (n == null) return '—';
@@ -38,13 +39,50 @@ export function findUrl(text: string | null | undefined): string | null {
 
 // ---------- tiny router ----------
 const listeners = new Set<() => void>();
-export function navigate(to: string, opts: { replace?: boolean } = {}) {
-  if (opts.replace) history.replaceState(null, '', to);
-  else history.pushState(null, '', to);
-  listeners.forEach((l) => l());
-  window.scrollTo({ top: 0 });
+type Dir = 'push' | 'pop' | 'swap';
+
+/** Position in this tab's history, so a popstate can tell back from forward. */
+let index: number = (history.state as { i?: number } | null)?.i ?? 0;
+if ((history.state as { i?: number } | null)?.i == null) history.replaceState({ i: index }, '');
+/** Scroll offset of each history entry, restored when coming back to it. */
+const scrolls = new Map<number, number>();
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+
+const depth = (path: string) => (path.startsWith('/p/') ? 1 : 0);
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Renders the new route, inside a view transition when the browser has them (push / pop like a native stack). */
+function commit(dir: Dir, scrollTop: number) {
+  const run = () => {
+    flushSync(() => listeners.forEach((l) => l()));
+    window.scrollTo({ top: scrollTop });
+  };
+  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+  if (!doc.startViewTransition || reduceMotion()) return run();
+  document.documentElement.dataset.nav = dir;
+  doc.startViewTransition(run);
 }
-window.addEventListener('popstate', () => listeners.forEach((l) => l()));
+
+export function navigate(to: string, opts: { replace?: boolean } = {}) {
+  const from = location.pathname;
+  const toPath = new URL(to, location.origin).pathname;
+  scrolls.set(index, window.scrollY);
+  if (opts.replace) history.replaceState({ i: index }, '', to);
+  else history.pushState({ i: ++index }, '', to);
+  const dir: Dir = depth(toPath) > depth(from) ? 'push' : depth(toPath) < depth(from) ? 'pop' : 'swap';
+  commit(dir, 0);
+}
+let lastPath = location.pathname;
+window.addEventListener('popstate', (e) => {
+  const next = (e.state as { i?: number } | null)?.i ?? 0;
+  scrolls.set(index, window.scrollY);
+  const dir: Dir = next < index ? 'pop' : 'push';
+  index = next;
+  // Query-only changes (filters) don't animate.
+  commit(location.pathname === lastPath ? 'swap' : dir, scrolls.get(next) ?? 0);
+});
+const track = () => (lastPath = location.pathname);
+listeners.add(track);
 export function useLocation() {
   return useSyncExternalStore(
     (cb) => {
@@ -56,11 +94,24 @@ export function useLocation() {
 }
 
 // ---------- async data hook ----------
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
-  const [data, setData] = useState<T | null>(null);
+/** Last result per key, shown at once when a view mounts again (then refreshed). Cleared on sign-out. */
+const cache = new Map<string, unknown>();
+export const clearCache = () => cache.clear();
+
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], cacheKey?: string) {
+  const [data, setDataState] = useState<T | null>(() => (cacheKey ? ((cache.get(cacheKey) as T | undefined) ?? null) : null));
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const seq = useRef(0);
+  const keyRef = useRef(cacheKey);
+  keyRef.current = cacheKey;
+  const setData = useCallback((v: T | null | ((d: T | null) => T | null)) => {
+    setDataState((prev) => {
+      const next = typeof v === 'function' ? (v as (d: T | null) => T | null)(prev) : v;
+      if (keyRef.current) next == null ? cache.delete(keyRef.current) : cache.set(keyRef.current, next);
+      return next;
+    });
+  }, []);
   const run = useCallback(async () => {
     const id = ++seq.current;
     setLoading(true);

@@ -175,7 +175,7 @@ export function Invite() {
         onSubmit={submit(async () => {
           checkPasswords(pw, pw2);
           await finishInvite(pw);
-          toast('¡Bienvenido a PrecioReal!');
+          toast('Bienvenido a PrecioReal');
           navigate('/', { replace: true });
         })}
       >

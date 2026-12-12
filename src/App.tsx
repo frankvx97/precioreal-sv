@@ -83,51 +83,61 @@ export function App() {
   }
 
   const go = (to: string) => (e: React.MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
-    navigate(to);
+    if (path !== to || url.search) navigate(to);
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   return (
-    <div className="shell">
+    <div className={`shell${pm ? ' at-detail' : ''}`}>
       <nav className="sidenav" aria-label="Principal">
         <a href="/" className="brand" onClick={go('/')}>
           <img src="/icon.svg" alt="" width={30} height={30} />
           <span>PrecioReal</span>
         </a>
-        <a href="/" className={tab === 'home' ? 'on' : ''} onClick={go('/')}>
+        <a href="/" className={tab === 'home' ? 'on' : ''} aria-current={tab === 'home' ? 'page' : undefined} onClick={go('/')}>
           {Icon.home} Productos
         </a>
-        <a href="/agregar" className={tab === 'add' ? 'on' : ''} onClick={go('/agregar')}>
+        <a href="/agregar" className={tab === 'add' ? 'on' : ''} aria-current={tab === 'add' ? 'page' : undefined} onClick={go('/agregar')}>
           {Icon.plus} Agregar
         </a>
-        <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} onClick={go('/notificaciones')}>
+        <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
           {Icon.bell} Notificaciones {unread > 0 && <span className="badge">{unread}</span>}
         </a>
-        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} onClick={go('/ajustes')}>
+        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} aria-current={tab === 'settings' ? 'page' : undefined} onClick={go('/ajustes')}>
           {Icon.gear} Ajustes
         </a>
       </nav>
       <main>{view}</main>
       <nav className="tabbar" aria-label="Principal">
-        <a href="/" className={tab === 'home' ? 'on' : ''} onClick={go('/')}>
+        <a href="/" className={tab === 'home' ? 'on' : ''} aria-current={tab === 'home' ? 'page' : undefined} onClick={go('/')}>
           {Icon.home}
           <span>Productos</span>
         </a>
-        <a href="/agregar" className={`fab ${tab === 'add' ? 'on' : ''}`} onClick={go('/agregar')} aria-label="Agregar producto">
-          {Icon.plus}
-        </a>
-        <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} onClick={go('/notificaciones')}>
+        <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
           <span className="icon-wrap">
             {Icon.bell}
             {unread > 0 && <span className="badge">{unread > 9 ? '9+' : unread}</span>}
           </span>
           <span>Avisos</span>
+          {unread > 0 && <span className="sr-only">, {unread} sin leer</span>}
         </a>
-        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} onClick={go('/ajustes')}>
+        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} aria-current={tab === 'settings' ? 'page' : undefined} onClick={go('/ajustes')}>
           {Icon.gear}
           <span>Ajustes</span>
         </a>
       </nav>
+      {/* Fuera de la barra: un ancestro con backdrop-filter rompería su position: fixed */}
+      <a
+        href="/agregar"
+        className={`fab ${tab === 'add' ? 'on' : ''}`}
+        aria-current={tab === 'add' ? 'page' : undefined}
+        onClick={go('/agregar')}
+        aria-label="Agregar producto"
+      >
+        {Icon.plus}
+      </a>
       <Toasts />
     </div>
   );

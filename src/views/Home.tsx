@@ -1,15 +1,27 @@
 import { useMemo, useState } from 'react';
+import { VERDICT_LABEL } from '../../shared/analysis';
 import type { Product } from '../../shared/types';
 import { api } from '../api';
-import { Empty, Icon, ProductImage, Sparkline, Spinner, VerdictChip } from '../components/bits';
+import { Empty, Icon, PriceGauge, ProductImage, Spinner } from '../components/bits';
 import { ago, money, navigate, useAsync } from '../util';
 
 type Sort = 'recent' | 'drop' | 'name' | 'deal';
 
+const SORTS: { key: Sort; label: string }[] = [
+  { key: 'recent', label: 'Recientes' },
+  { key: 'drop', label: 'Mayor bajada' },
+  { key: 'deal', label: 'Mejores ofertas' },
+  { key: 'name', label: 'Nombre' },
+];
+
+/** Remembered while the app is open, so coming back from a product keeps the same order. */
+let lastSort: Sort = 'recent';
+
 export function Home() {
-  const { data, error, loading, reload } = useAsync(() => api.products(), []);
+  const { data, error, loading, reload } = useAsync(() => api.products(), [], 'products');
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<Sort>('recent');
+  const [sort, setSortState] = useState<Sort>(lastSort);
+  const setSort = (v: Sort) => setSortState((lastSort = v));
   const [showArchived, setShowArchived] = useState(false);
 
   const list = useMemo(() => {
@@ -33,7 +45,7 @@ export function Home() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Mis productos</h1>
+          <h1 className="page-title">Mis productos</h1>
           <p className="sub">{data ? `${data.filter((p) => !p.archived).length} en seguimiento · revisión diaria` : ' '}</p>
         </div>
         <button className="btn btn-primary hide-mobile" onClick={() => navigate('/agregar')}>
@@ -43,13 +55,17 @@ export function Home() {
 
       {data && data.length > 0 && (
         <div className="toolbar">
-          <input className="input search" type="search" placeholder="Buscar…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <select className="input select" value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label="Ordenar">
-            <option value="recent">Recientes</option>
-            <option value="drop">Mayor bajada</option>
-            <option value="deal">Mejores ofertas</option>
-            <option value="name">Nombre</option>
-          </select>
+          <label className="search">
+            {Icon.search}
+            <input className="input" type="search" placeholder="Buscar producto o tienda" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} />
+          </label>
+          <div className="sort-chips" role="group" aria-label="Ordenar">
+            {SORTS.map((o) => (
+              <button key={o.key} type="button" className={sort === o.key ? 'on' : ''} aria-pressed={sort === o.key} onClick={() => setSort(o.key)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -95,37 +111,45 @@ function ProductRow({ p }: { p: Product }) {
   const diff = s?.bestPrice != null && s.previousPrice != null ? s.bestPrice - s.previousPrice : null;
   const stores = p.listings.length;
   const failing = p.listings.some((l) => l.lastError);
+  const store = s?.bestStoreName ?? p.listings[0]?.storeName;
+  const hasRange = s?.bestPrice != null && s.minPrice != null && s.maxPrice != null && s.maxPrice - s.minPrice >= 0.01;
   return (
     <a
       className="prow"
       href={`/p/${p.id}`}
       onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
         navigate(`/p/${p.id}`);
       }}
     >
-      <ProductImage src={p.image} alt="" size={60} />
+      <ProductImage src={p.image} alt="" size={64} />
       <div className="prow-main">
         <div className="prow-name">{p.name}</div>
-        <div className="prow-meta">
-          {s?.bestStoreName ?? p.listings[0]?.storeName}
-          {stores > 1 && ` · ${stores} tiendas`}
-          {failing && <span className="warn-dot" title="Alguna tienda falló en la última revisión"> · ⚠︎</span>}
+        <div className="prow-line">
+          <span className="prow-price">{money(s?.bestPrice)}</span>
+          {diff != null && Math.abs(diff) >= 0.01 && (
+            <span className={`delta ${diff < 0 ? 'down' : 'up'}`}>
+              <span className="sr-only">{diff < 0 ? 'Bajó' : 'Subió'} </span>
+              {diff < 0 ? '−' : '+'}
+              {money(Math.abs(diff))}
+            </span>
+          )}
+          <span className="prow-meta">
+            {store}
+            {stores > 1 && ` +${stores - 1}`}
+          </span>
         </div>
-        {s && <VerdictChip verdict={s.verdict} />}
       </div>
-      <div className="prow-side">
-        <div className="prow-price">{money(s?.bestPrice)}</div>
-        {diff != null && Math.abs(diff) >= 0.01 && (
-          <div className={`delta ${diff < 0 ? 'down' : 'up'}`}>
-            {diff < 0 ? '▼' : '▲'} {money(Math.abs(diff))}
+      <div className="prow-foot">
+        {hasRange ? (
+          <PriceGauge price={s.bestPrice} min={s.minPrice} max={s.maxPrice} typical={s.median90} verdict={s.verdict} />
+        ) : (
+          <div className="prow-note">
+            {s ? VERDICT_LABEL[s.verdict] : 'Sin precio todavía'} · {ago(p.listings[0]?.lastCheckedAt)}
           </div>
         )}
-        {s && s.spark.filter((v) => v != null).length > 1 ? (
-          <Sparkline values={s.spark} width={84} height={26} />
-        ) : (
-          <div className="prow-ago">{ago(p.listings[0]?.lastCheckedAt)}</div>
-        )}
+        {failing && <div className="prow-warn">Alguna tienda falló en la última revisión</div>}
       </div>
     </a>
   );

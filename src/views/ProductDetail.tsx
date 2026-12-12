@@ -1,18 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
 import { marketInsights, signalInsights } from '../../shared/insights';
 import { contactLabel, isManual, isOfferExpired } from '../../shared/manual';
 import { externalLinks } from '../../shared/model';
 import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
-import { Empty, Icon, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE, VerdictChip } from '../components/bits';
+import { VERDICT_LABEL } from '../../shared/analysis';
+import { Empty, Icon, PriceGauge, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE } from '../components/bits';
 import { CheckLog, CheckResultCard, ScheduleEditor, nextCheckText, reportSummary } from '../components/checks';
 import { ManualEditForm, ManualPriceForm } from '../components/manual';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
 import { ago, fmtDay, money, navigate, pct, toast, useAsync } from '../util';
 
+/**
+ * Drives the product header: as the page scrolls, the photo shrinks and fades while the sheet below takes over,
+ * and the top bar turns into a glass bar with the product name. Writes two CSS variables, no re-renders:
+ * --st (scroll px, capped) and --p (0..1 progress).
+ */
+function useCollapsingHero() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const el = ref.current;
+      if (!el) return;
+      const y = Math.max(0, window.scrollY);
+      el.style.setProperty('--st', String(Math.min(y, 260)));
+      el.style.setProperty('--p', String(Math.min(1, y / 230).toFixed(3)));
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      cancelAnimationFrame(frame);
+    };
+  }, []);
+  return ref;
+}
+
 export function ProductDetail({ id }: { id: string }) {
-  const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id]);
+  const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id], `product:${id}`);
+  const rootRef = useCollapsingHero();
   const [refreshing, setRefreshing] = useState<false | 'all' | string>(false);
   /** Show the result card after a re-check started from this screen */
   const [showResult, setShowResult] = useState(false);
@@ -77,99 +109,150 @@ export function ProductDetail({ id }: { id: string }) {
     }
   }
 
+  const stats = a.statsAll;
+  const back = () => (history.state?.i > 0 ? history.back() : navigate('/'));
+
   return (
-    <div className="page detail">
-      <header className="page-head">
-        <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))} aria-label="Volver">
+    <div className="page detail" ref={rootRef}>
+      <header className="detail-bar">
+        <button className="icon-btn glass-btn" onClick={back} aria-label="Volver">
           {Icon.back}
         </button>
-        <EditableName name={p.name} onSave={async (name) => setData({ ...data, product: await api.updateProduct(id, { name }) })} />
-        {canRefresh && (
-          <button className="icon-btn" onClick={() => refresh()} disabled={!!refreshing} aria-label="Refrescar precio" title="Refrescar precio">
+        <div className="detail-bar-title" aria-hidden>
+          {p.name}
+        </div>
+        {canRefresh ? (
+          <button className="icon-btn glass-btn" onClick={() => refresh()} disabled={!!refreshing} aria-label="Refrescar precio" title="Refrescar precio">
             {refreshing ? <span className="spinner" /> : Icon.refresh}
           </button>
+        ) : (
+          <span className="detail-bar-spacer" aria-hidden />
         )}
       </header>
-      {refreshing && (
-        <section className="card">
-          <TimedProgress
-            active={!!refreshing}
-            expectedMs={6000 + 3000 * (refreshing === 'all' ? p.listings.filter((l) => !isManual(l)).length : 1)}
-            stages={['Abriendo el enlace en la tienda…', 'Leyendo el precio…', 'Comparando con el precio guardado…']}
-          />
-        </section>
-      )}
-      {!refreshing && showResult && p.lastCheck && <CheckResultCard report={p.lastCheck} onClose={() => setShowResult(false)} />}
-      {data.job && <JobPanel job={data.job} onRetry={async (steps) => setData(await api.discover(id, steps))} />}
 
-      <section className="hero card">
-        <ProductImage src={p.image} alt={p.name} size={112} />
-        <div className="hero-main">
-          <div className="store-line">
-            {p.summary?.bestStoreName ? `Mejor precio en ${p.summary.bestStoreName}` : bestListing?.storeName}
-          </div>
-          <div className="hero-price">
+      <div className="detail-hero">
+        <div className="detail-himg">
+          {p.image ? (
+            <img src={p.image} alt={p.name} decoding="async" referrerPolicy="no-referrer" />
+          ) : (
+            <span className="detail-noimg" aria-hidden>
+              {Icon.box}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="detail-sheet">
+        <i className="grabber" aria-hidden />
+        <div className="detail-head">
+          <EditableName name={p.name} onSave={async (name) => setData({ ...data, product: await api.updateProduct(id, { name }) })} />
+          <p className="store-line">
+            {p.summary?.bestStoreName && p.listings.length > 1
+              ? `${p.summary.bestStoreName} · mejor precio de ${p.listings.length} tiendas`
+              : (p.summary?.bestStoreName ?? bestListing?.storeName)}
+          </p>
+          <p className="hero-price">
             {money(p.summary?.bestPrice ?? null)}
-            {a.claimedRegular && <s>{money(a.claimedRegular)}</s>}
-          </div>
+            {a.claimedRegular && (
+              <s>
+                <span className="sr-only">Antes, según la tienda: </span>
+                {money(a.claimedRegular)}
+              </s>
+            )}
+          </p>
           {delta != null && Math.abs(delta) >= 0.01 && (
-            <div className={`delta ${delta < 0 ? 'down' : 'up'}`}>
-              {delta < 0 ? '▼ Bajó' : '▲ Subió'} {money(Math.abs(delta))} {p.summary?.changedAt && `· ${fmtDay(p.summary.changedAt)}`}
+            <p className={`delta ${delta < 0 ? 'down' : 'up'}`}>
+              {delta < 0 ? 'Bajó' : 'Subió'} {money(Math.abs(delta))}
+              {p.summary?.changedAt && <span className="delta-when"> · {fmtDay(p.summary.changedAt)}</span>}
+            </p>
+          )}
+        </div>
+
+        <section className={`card verdict tone-${VERDICT_TONE[a.verdict]}`} aria-labelledby="verdict-title">
+          <PriceGauge price={p.summary?.bestPrice} min={stats.min} max={stats.max} typical={a.stats90.median} verdict={a.verdict} labels="none" />
+          {stats.min != null && stats.max != null && stats.max - stats.min >= 0.01 && (
+            <div className="gauge-legend">
+              <span>
+                mín <b>{money(stats.min)}</b>
+              </span>
+              {a.stats90.median != null && (
+                <span>
+                  típico <b>{money(a.stats90.median)}</b>
+                </span>
+              )}
+              <span>
+                máx <b>{money(stats.max)}</b>
+              </span>
             </div>
           )}
-          <div className="hero-actions">
-            {canRefresh && (
-              <button className="btn btn-primary sm" onClick={() => refresh()} disabled={!!refreshing}>
-                {Icon.refresh} {refreshing === 'all' ? 'Revisando…' : 'Refrescar precio'}
-              </button>
-            )}
+          <h2 className="verdict-title" id="verdict-title">
+            <i className="chip-dot" aria-hidden />
+            {VERDICT_LABEL[a.verdict]}
+          </h2>
+          <p className="verdict-text">{a.text}</p>
+          {(a.claimedDiscountPct != null || a.realDiscountPct != null) && (
+            <div className="compare">
+              {a.claimedDiscountPct != null && (
+                <div>
+                  <span>Descuento que anuncia la tienda</span>
+                  <b>-{pct(a.claimedDiscountPct)}</b>
+                </div>
+              )}
+              {a.realDiscountPct != null && a.historyDays >= 14 && (
+                <div>
+                  <span>Contra el típico de 90 días</span>
+                  <b className={a.realDiscountPct > 0.01 ? 'good' : a.realDiscountPct < -0.01 ? 'bad' : ''}>
+                    {a.realDiscountPct > 0 ? '-' : '+'}
+                    {pct(Math.abs(a.realDiscountPct))}
+                  </b>
+                </div>
+              )}
+            </div>
+          )}
+          {insights.length > 0 && (
+            <ul className="insights">
+              {insights.map((x, i) => (
+                <li key={i} className={x.tone}>
+                  {x.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {(bestListing?.url || canRefresh) && (
+          <div className="detail-actions">
             {bestListing?.url && (
-              <a className="btn btn-ghost sm" href={bestListing.url} target="_blank" rel="noreferrer">
-                {isManual(bestListing) ? `Escribir a ${bestListing.storeName} (${contactLabel(bestListing.url)})` : `Ver en ${bestListing.storeName}`} {Icon.ext}
+              <a className="btn btn-primary" href={bestListing.url} target="_blank" rel="noreferrer">
+                <span className="btn-label">
+                  {isManual(bestListing) ? `Escribir a ${bestListing.storeName} (${contactLabel(bestListing.url)})` : `Ver en ${bestListing.storeName}`}
+                </span>
+                {Icon.ext}
               </a>
             )}
+            {canRefresh && (
+              <button className="btn" onClick={() => refresh()} disabled={!!refreshing}>
+                {refreshing === 'all' ? <span className="spinner" /> : Icon.refresh}
+                {refreshing === 'all' ? 'Revisando…' : 'Refrescar'}
+              </button>
+            )}
           </div>
-        </div>
-      </section>
+        )}
 
-      <section className={`verdict card tone-${VERDICT_TONE[a.verdict]}`}>
-        <div className="verdict-head">
-          <span className="eyebrow">¿Es buena oferta?</span>
-          <VerdictChip verdict={a.verdict} size="lg" />
-        </div>
-        <p>{a.text}</p>
-        {(a.claimedDiscountPct != null || a.realDiscountPct != null) && (
-          <div className="compare">
-            {a.claimedDiscountPct != null && (
-              <div>
-                <span>Descuento que anuncia la tienda</span>
-                <b>-{pct(a.claimedDiscountPct)}</b>
-              </div>
-            )}
-            {a.realDiscountPct != null && a.historyDays >= 14 && (
-              <div>
-                <span>Diferencia contra el precio típico de 90 días</span>
-                <b className={a.realDiscountPct > 0.01 ? 'good' : a.realDiscountPct < -0.01 ? 'bad' : ''}>
-                  {a.realDiscountPct > 0 ? '-' : '+'}
-                  {pct(Math.abs(a.realDiscountPct))}
-                </b>
-              </div>
-            )}
-          </div>
+        {refreshing && (
+          <section className="card">
+            <TimedProgress
+              active={!!refreshing}
+              expectedMs={6000 + 3000 * (refreshing === 'all' ? p.listings.filter((l) => !isManual(l)).length : 1)}
+              stages={['Abriendo el enlace en la tienda…', 'Leyendo el precio…', 'Comparando con el precio guardado…']}
+            />
+          </section>
         )}
-        {insights.length > 0 && (
-          <ul className="insights">
-            {insights.map((x, i) => (
-              <li key={i} className={x.tone}>
-                {x.text}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        {!refreshing && showResult && p.lastCheck && <CheckResultCard report={p.lastCheck} onClose={() => setShowResult(false)} />}
+        {data.job && <JobPanel job={data.job} onRetry={async (steps) => setData(await api.discover(id, steps))} />}
 
       <section className="card">
-        <h2>Historial de precios</h2>
+        <h2>Historial</h2>
         <PriceChart
           series={data.series}
           perListing={data.perListing}
@@ -178,12 +261,12 @@ export function ProductDetail({ id }: { id: string }) {
           median90={a.stats90.count >= 7 ? a.stats90.median : null}
           claimedRegular={a.claimedRegular}
         />
-        <div className="stats">
+        <dl className="stats">
           <Stat label="Mínimo registrado" value={money(a.statsAll.min)} sub={a.statsAll.minDay ? fmtDay(a.statsAll.minDay, true) : undefined} />
           <Stat label="Máximo registrado" value={money(a.statsAll.max)} />
           <Stat label="Típico 90 días" value={money(a.stats90.median)} />
           <Stat label="Promedio 1 año" value={money(a.stats365.avg != null ? Math.round(a.stats365.avg) : null)} />
-        </div>
+        </dl>
         <p className="hint">
           {a.historyDays} día{a.historyDays === 1 ? '' : 's'} de historial
           {p.listings.some((l) => (l.backfill?.found ?? 0) > 0) && ' · incluye precios importados de Internet Archive'}
@@ -220,6 +303,7 @@ export function ProductDetail({ id }: { id: string }) {
           {Icon.trash} Eliminar
         </button>
       </section>
+      </div>
     </div>
   );
 }
@@ -426,9 +510,11 @@ function Market({ detail, onChange }: { detail: Detail; onChange: (d: Detail) =>
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
     <div className="stat">
-      <span>{label}</span>
-      <b>{value}</b>
-      {sub && <small>{sub}</small>}
+      <dt>
+        {label}
+        {sub && <small> · {sub}</small>}
+      </dt>
+      <dd>{value}</dd>
     </div>
   );
 }
@@ -438,8 +524,11 @@ function EditableName({ name, onSave }: { name: string; onSave: (n: string) => P
   const [v, setV] = useState(name);
   if (!editing)
     return (
-      <h1 className="title-edit" onClick={() => { setV(name); setEditing(true); }} title="Toca para editar">
-        {name}
+      <h1 className="title-edit">
+        <button type="button" className="title-btn" onClick={() => { setV(name); setEditing(true); }} title="Toca para editar">
+          {name}
+          <span className="sr-only"> (editar nombre)</span>
+        </button>
       </h1>
     );
   return (
@@ -451,7 +540,7 @@ function EditableName({ name, onSave }: { name: string; onSave: (n: string) => P
         setEditing(false);
       }}
     >
-      <input className="input" value={v} onChange={(e) => setV(e.target.value)} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} />
+      <input className="input" aria-label="Nombre del producto" value={v} onChange={(e) => setV(e.target.value)} autoFocus onBlur={(e) => e.currentTarget.form?.requestSubmit()} />
     </form>
   );
 }
@@ -626,7 +715,7 @@ function ManualListingRow({
         <span className="listing-store">
           {color && <i className="dot" style={{ background: color }} />}
           {l.storeName}
-          <span className="chip chip-sm" title="Vende por redes o WhatsApp; el precio lo registras tú">
+          <span className="chip chip-neutral chip-sm" title="Vende por redes o WhatsApp; el precio lo registras tú">
             Sin sitio web
           </span>
           {best && <span className="chip chip-good chip-sm">Más barato</span>}

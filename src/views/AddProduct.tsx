@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from '../../shared/types';
 import { api, type Preview } from '../api';
-import { Icon, ProductImage, Spinner, TimedProgress } from '../components/bits';
+import { Icon, ProductImage, Segmented, Spinner, TimedProgress } from '../components/bits';
 import { ManualStoreForm, type ManualStoreValues } from '../components/manual';
 import { findUrl, money, navigate, toast, useAsync } from '../util';
+
+const MODES = [
+  { key: 'link', label: 'Tienda en línea' },
+  { key: 'manual', label: 'Sin sitio web' },
+] as const;
 
 type QuickAlert = { key: string; type: string; value?: number; label: string };
 
@@ -154,20 +159,19 @@ export function AddProduct({
   return (
     <div className="page narrow">
       <header className="page-head">
-        <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))} aria-label="Volver">
+        <button
+          className="icon-btn"
+          onClick={() => (history.state?.i > 0 ? history.back() : navigate(intoProductId ? `/p/${intoProductId}` : '/'))}
+          aria-label="Volver"
+        >
           {Icon.back}
         </button>
         <h1>{intoProduct ? 'Agregar otra tienda' : 'Agregar producto'}</h1>
       </header>
       {intoProduct && <p className="sub">Para comparar «{intoProduct.name}» en otra tienda.</p>}
 
-      <div className="seg mode-switch" role="tablist" aria-label="Tipo de tienda">
-        <button type="button" role="tab" aria-selected={mode === 'link'} className={mode === 'link' ? 'on' : ''} onClick={() => setMode('link')}>
-          Tienda en línea
-        </button>
-        <button type="button" role="tab" aria-selected={mode === 'manual'} className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>
-          Sin sitio web
-        </button>
+      <div className="mode-switch">
+        <Segmented options={MODES} value={mode} onChange={setMode} label="Tipo de tienda" />
       </div>
 
       {mode === 'manual' && <ManualStoreForm askName={!intoProductId} saving={saving} onSave={saveManual} />}

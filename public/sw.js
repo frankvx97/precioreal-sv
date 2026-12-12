@@ -1,5 +1,5 @@
 // PrecioReal service worker: push notifications + offline shell.
-const SHELL = 'pr-shell-v1';
+const SHELL = 'pr-shell-v2';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(['/', '/icon.svg', '/manifest.webmanifest'])).catch(() => {}));
