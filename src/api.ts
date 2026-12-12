@@ -46,6 +46,17 @@ export interface ProductDetail {
   defaultSchedule: CheckSchedule;
 }
 
+export interface ManualStoreBody {
+  storeName: string;
+  /** WhatsApp number or link, @instagram, or the post's link; '' for none */
+  link: string;
+  price: number;
+  regularPrice?: number | null;
+  /** YYYY-MM-DD */
+  validUntil?: string;
+  title?: string;
+}
+
 export type Preview = ScrapeResult & { existingProductId: string | null };
 export type SettingsView = Settings & { hasApiKey: boolean };
 
@@ -70,6 +81,8 @@ export const api = {
     preview?: Preview;
     alerts?: { type: string; value?: number }[];
     manualPrice?: number;
+    /** A store without a website; the photo it may come from is never sent, only these fields. */
+    manual?: ManualStoreBody;
   }) => req<Product>('/products', { method: 'POST', json: body }),
   updateProduct: (
     id: string,
@@ -84,7 +97,9 @@ export const api = {
     req<ProductDetail>(`/products/${id}/discover`, { method: 'POST', json: { steps } }),
   job: (id: string) => req<{ job: ProductJob | null }>(`/products/${id}/job`),
   deleteListing: (id: string, lid: string) => req<Product>(`/products/${id}/listings/${lid}`, { method: 'DELETE' }),
-  addPoint: (id: string, lid: string, body: { price: number; date?: string; regular?: number }) =>
+  updateListing: (id: string, lid: string, body: { storeName?: string; link?: string }) =>
+    req<ProductDetail>(`/products/${id}/listings/${lid}`, { method: 'PATCH', json: body }),
+  addPoint: (id: string, lid: string, body: { price: number; date?: string; regular?: number; validUntil?: string }) =>
     req<ProductDetail>(`/products/${id}/listings/${lid}/points`, { method: 'POST', json: body }),
   deletePoint: (id: string, lid: string, t: string) =>
     req<ProductDetail>(`/products/${id}/listings/${lid}/points`, { method: 'DELETE', json: { t } }),

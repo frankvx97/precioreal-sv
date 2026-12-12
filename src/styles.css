@@ -1777,3 +1777,66 @@ textarea.input {
   color: var(--muted);
   font-weight: 500;
 }
+
+/* ---- Stores without a website (read the price from a photo) ---- */
+.mode-switch {
+  display: flex;
+  margin: 4px 0 12px;
+}
+.image-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.image-reader .btn {
+  gap: 8px;
+}
+.reader-preview {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.reader-preview img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  flex: none;
+}
+.reader-preview .hint {
+  margin: 0;
+}
+.reader-text summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+.reader-text pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 180px;
+  overflow: auto;
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0 0;
+}
+.manual-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 12px;
+}
+.manual-form > .field:first-of-type {
+  margin-top: 8px;
+}
+.manual-update {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 6px;
+}
+.row.tight {
+  margin-top: 0;
+  gap: 6px;
+}

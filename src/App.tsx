@@ -62,7 +62,14 @@ export function App() {
   else if (path === '/agregar' || path === '/share') {
     // Web Share Target sends ?url= / ?text= / ?title=
     const shared = url.searchParams.get('url') || findUrl(url.searchParams.get('text')) || findUrl(url.searchParams.get('title'));
-    view = <AddProduct key={loc} initialUrl={shared} intoProductId={url.searchParams.get('into')} />;
+    view = (
+      <AddProduct
+        key={loc}
+        initialUrl={shared}
+        intoProductId={url.searchParams.get('into')}
+        manual={!shared && url.searchParams.get('modo') === 'sin-sitio'}
+      />
+    );
     tab = 'add';
   } else if (path === '/notificaciones') {
     view = <Notifications onRead={refreshUnread} />;
