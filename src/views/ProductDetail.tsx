@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
 import { marketInsights, signalInsights } from '../../shared/insights';
+import { contactLabel, isManual, isOfferExpired } from '../../shared/manual';
 import { externalLinks } from '../../shared/model';
 import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
 import { Empty, Icon, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE, VerdictChip } from '../components/bits';
 import { CheckLog, CheckResultCard, ScheduleEditor, nextCheckText, reportSummary } from '../components/checks';
+import { ManualEditForm, ManualPriceForm } from '../components/manual';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
 import { ago, fmtDay, money, navigate, pct, toast, useAsync } from '../util';
 
@@ -52,6 +54,8 @@ export function ProductDetail({ id }: { id: string }) {
 
   const { product: p, assessment: a } = data;
   const bestListing = p.listings.find((l) => l.id === p.summary?.bestListingId) ?? p.listings[0];
+  // Stores without a website have no page to re-open: "Refrescar" only applies to the others.
+  const canRefresh = p.listings.some((l) => !isManual(l));
   const delta = p.summary?.bestPrice != null && p.summary.previousPrice != null ? p.summary.bestPrice - p.summary.previousPrice : null;
   const insights = [
     ...p.listings.flatMap((l) => signalInsights(l.signals, l.regularPrice != null, l.storeName)),
@@ -80,15 +84,17 @@ export function ProductDetail({ id }: { id: string }) {
           {Icon.back}
         </button>
         <EditableName name={p.name} onSave={async (name) => setData({ ...data, product: await api.updateProduct(id, { name }) })} />
-        <button className="icon-btn" onClick={() => refresh()} disabled={!!refreshing} aria-label="Refrescar precio" title="Refrescar precio">
-          {refreshing ? <span className="spinner" /> : Icon.refresh}
-        </button>
+        {canRefresh && (
+          <button className="icon-btn" onClick={() => refresh()} disabled={!!refreshing} aria-label="Refrescar precio" title="Refrescar precio">
+            {refreshing ? <span className="spinner" /> : Icon.refresh}
+          </button>
+        )}
       </header>
       {refreshing && (
         <section className="card">
           <TimedProgress
             active={!!refreshing}
-            expectedMs={6000 + 3000 * (refreshing === 'all' ? p.listings.length : 1)}
+            expectedMs={6000 + 3000 * (refreshing === 'all' ? p.listings.filter((l) => !isManual(l)).length : 1)}
             stages={['Abriendo el enlace en la tienda…', 'Leyendo el precio…', 'Comparando con el precio guardado…']}
           />
         </section>
@@ -112,12 +118,14 @@ export function ProductDetail({ id }: { id: string }) {
             </div>
           )}
           <div className="hero-actions">
-            <button className="btn btn-primary sm" onClick={() => refresh()} disabled={!!refreshing}>
-              {Icon.refresh} {refreshing === 'all' ? 'Revisando…' : 'Refrescar precio'}
-            </button>
-            {bestListing && (
+            {canRefresh && (
+              <button className="btn btn-primary sm" onClick={() => refresh()} disabled={!!refreshing}>
+                {Icon.refresh} {refreshing === 'all' ? 'Revisando…' : 'Refrescar precio'}
+              </button>
+            )}
+            {bestListing?.url && (
               <a className="btn btn-ghost sm" href={bestListing.url} target="_blank" rel="noreferrer">
-                Ver en {bestListing.storeName} {Icon.ext}
+                {isManual(bestListing) ? `Escribir a ${bestListing.storeName} (${contactLabel(bestListing.url)})` : `Ver en ${bestListing.storeName}`} {Icon.ext}
               </a>
             )}
           </div>
@@ -476,9 +484,18 @@ function Listings({
     <section className="card">
       <div className="section-head">
         <h2>Tiendas</h2>
-        <button className="btn btn-ghost sm" onClick={() => navigate(`/agregar?into=${p.id}`)}>
-          {Icon.plus} Otra tienda
-        </button>
+        <div className="row tight">
+          <button className="btn btn-ghost sm" onClick={() => navigate(`/agregar?into=${p.id}`)}>
+            {Icon.plus} Otra tienda
+          </button>
+          <button
+            className="btn btn-ghost sm"
+            onClick={() => navigate(`/agregar?into=${p.id}&modo=sin-sitio`)}
+            title="Un negocio que vende por WhatsApp, Instagram, Facebook o Marketplace"
+          >
+            {Icon.plus} Sin sitio web
+          </button>
+        </div>
       </div>
       <ul className="listings">
         {[...p.listings]
@@ -489,8 +506,10 @@ function Listings({
               l={l}
               color={p.listings.length > 1 ? STORE_COLORS[p.listings.indexOf(l) % STORE_COLORS.length] : undefined}
               best={l.id === p.summary?.bestListingId && p.listings.length > 1}
-              checking={refreshing === l.id || refreshing === 'all'}
-              onCheck={p.listings.length > 1 && !refreshing ? () => onRefresh(l.id) : undefined}
+              productId={p.id}
+              onChange={onChange}
+              checking={!isManual(l) && (refreshing === l.id || refreshing === 'all')}
+              onCheck={p.listings.length > 1 && !refreshing && !isManual(l) ? () => onRefresh(l.id) : undefined}
               onRemove={
                 p.listings.length > 1
                   ? async () => {
@@ -530,6 +549,8 @@ function ListingRow({
   l,
   color,
   best,
+  productId,
+  onChange,
   checking,
   onCheck,
   onRemove,
@@ -537,10 +558,13 @@ function ListingRow({
   l: Listing;
   color?: string;
   best: boolean;
+  productId: string;
+  onChange: (d: Detail) => void;
   checking: boolean;
   onCheck?: () => void;
   onRemove?: () => void;
 }) {
+  if (isManual(l)) return <ManualListingRow l={l} color={color} best={best} productId={productId} onChange={onChange} onRemove={onRemove} />;
   return (
     <li className="listing">
       <div className="listing-top">
@@ -574,6 +598,107 @@ function ListingRow({
           </button>
         )}
       </div>
+    </li>
+  );
+}
+
+/** A store without a website: its price only changes when the person records a new one (typed or from a photo). */
+function ManualListingRow({
+  l,
+  color,
+  best,
+  productId,
+  onChange,
+  onRemove,
+}: {
+  l: Listing;
+  color?: string;
+  best: boolean;
+  productId: string;
+  onChange: (d: Detail) => void;
+  onRemove?: () => void;
+}) {
+  const [open, setOpen] = useState<null | 'price' | 'edit'>(null);
+  const expired = isOfferExpired(l);
+  return (
+    <li className="listing">
+      <div className="listing-top">
+        <span className="listing-store">
+          {color && <i className="dot" style={{ background: color }} />}
+          {l.storeName}
+          <span className="chip chip-sm" title="Vende por redes o WhatsApp; el precio lo registras tú">
+            Sin sitio web
+          </span>
+          {best && <span className="chip chip-good chip-sm">Más barato</span>}
+        </span>
+        <span className="listing-price">
+          {l.regularPrice && <s>{money(l.regularPrice)}</s>} <b>{money(l.currentPrice)}</b>
+        </span>
+      </div>
+      <div className="listing-meta">
+        {expired ? (
+          <span className="chip chip-warn chip-sm">Oferta vencida el {fmtDay(l.validUntil!)}</span>
+        ) : (
+          l.validUntil && <span>Válido hasta el {fmtDay(l.validUntil)}</span>
+        )}
+        <span>
+          {l.validUntil ? '· ' : ''}Precio registrado {ago(l.lastSuccessAt ?? l.lastCheckedAt)}
+        </span>
+      </div>
+      {expired && (
+        <div className="callout sm">La oferta terminó y ya no cuenta como precio actual. Si sigue vigente, registra el precio de hoy.</div>
+      )}
+      {open === 'price' && (
+        <ManualPriceForm
+          current={{ price: l.currentPrice, regular: l.regularPrice }}
+          onCancel={() => setOpen(null)}
+          onSave={async (v) => {
+            try {
+              onChange(await api.addPoint(productId, l.id, { price: v.price, regular: v.regular, validUntil: v.validUntil }));
+              toast(`Precio de ${l.storeName} guardado`);
+              setOpen(null);
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            }
+          }}
+        />
+      )}
+      {open === 'edit' && (
+        <ManualEditForm
+          storeName={l.storeName}
+          link={l.url}
+          onCancel={() => setOpen(null)}
+          onSave={async (v) => {
+            try {
+              onChange(await api.updateListing(productId, l.id, v));
+              toast('Tienda actualizada');
+              setOpen(null);
+            } catch (e) {
+              toast((e as Error).message, 'err');
+            }
+          }}
+        />
+      )}
+      {!open && (
+        <div className="listing-actions">
+          {l.url && (
+            <a href={l.url} target="_blank" rel="noreferrer" className="link">
+              Abrir {contactLabel(l.url)} {Icon.ext}
+            </a>
+          )}
+          <button className="link" onClick={() => setOpen('price')}>
+            Actualizar precio
+          </button>
+          <button className="link" onClick={() => setOpen('edit')}>
+            Editar
+          </button>
+          {onRemove && (
+            <button className="link danger" onClick={onRemove}>
+              Quitar
+            </button>
+          )}
+        </div>
+      )}
     </li>
   );
 }

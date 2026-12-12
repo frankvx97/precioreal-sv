@@ -1,3 +1,4 @@
+import { isOfferExpired } from './manual';
 import type { Listing, PricePoint, ProductSummary, Verdict } from './types';
 
 const DAY = 86_400_000;
@@ -279,13 +280,34 @@ export function assess(
 }
 
 /** Computes the cached summary stored on the product doc (used by the list view). */
+/**
+ * Histories as the charts and stats should see them: a manual store's flyer price stops being carried forward
+ * after its "válido hasta" day (nothing is stored; the end is added only for the calculation).
+ */
+export function withOfferEnds(
+  listings: Listing[],
+  histories: Record<string, PricePoint[]>,
+  now: number | Date = Date.now(),
+): Record<string, PricePoint[]> {
+  let out = histories;
+  for (const l of listings) {
+    if (!isOfferExpired(l, now) || !histories[l.id]?.length) continue;
+    const end = addDays(l.validUntil!, 1);
+    const pts = histories[l.id];
+    if (pts.some((x) => dayKey(x.t) >= end)) continue; // a newer price was recorded after the offer
+    if (out === histories) out = { ...histories };
+    out[l.id] = [...pts, { t: `${end}T18:00:00.000Z`, p: null, src: 'manual' }];
+  }
+  return out;
+}
+
 export function summarize(
   listings: Listing[],
   histories: Record<string, PricePoint[]>,
   now: Date = new Date(),
 ): ProductSummary {
-  const series = dailyBest(histories, now);
-  const best = pickBestListing(listings);
+  const series = dailyBest(withOfferEnds(listings, histories, now), now);
+  const best = pickBestListing(listings, now);
   const a = assess(series, best?.regularPrice ?? null, now);
   // Live price wins over series (series may lag if the latest check failed).
   const bestPrice = best?.currentPrice ?? a.current;
@@ -321,10 +343,12 @@ export function summarize(
   };
 }
 
-export function pickBestListing(listings: Listing[]): Listing | null {
+export function pickBestListing(listings: Listing[], now: number | Date = Date.now()): Listing | null {
   let best: Listing | null = null;
   for (const l of listings) {
     if (l.currentPrice == null || l.inStock === false) continue;
+    // A seller's flyer price stops counting once its "válido hasta" day has passed.
+    if (isOfferExpired(l, now)) continue;
     if (!best || l.currentPrice < best.currentPrice!) best = l;
   }
   return best;

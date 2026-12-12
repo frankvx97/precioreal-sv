@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Product } from '../../shared/types';
 import { api, type Preview } from '../api';
 import { Icon, ProductImage, Spinner, TimedProgress } from '../components/bits';
+import { ManualStoreForm, type ManualStoreValues } from '../components/manual';
 import { findUrl, money, navigate, toast, useAsync } from '../util';
 
 type QuickAlert = { key: string; type: string; value?: number; label: string };
@@ -17,7 +18,17 @@ function quickAlerts(price: number | null | undefined): QuickAlert[] {
   return base;
 }
 
-export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string | null; intoProductId?: string | null }) {
+export function AddProduct({
+  initialUrl,
+  intoProductId,
+  manual: startManual = false,
+}: {
+  initialUrl?: string | null;
+  intoProductId?: string | null;
+  /** Start on "Sin sitio web" (a seller on WhatsApp / Instagram / Marketplace) */
+  manual?: boolean;
+}) {
+  const [mode, setMode] = useState<'link' | 'manual'>(startManual ? 'manual' : 'link');
   const [url, setUrl] = useState(initialUrl ?? '');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [checking, setChecking] = useState(false);
@@ -53,6 +64,7 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
   }
 
   useEffect(() => {
+    if (mode === 'manual') return;
     if (initialUrl && !autoRan.current) {
       autoRan.current = true;
       check(initialUrl);
@@ -105,6 +117,24 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
     }
   }
 
+  /** A store without a website: only the confirmed fields go to the server (the photo stays on the device). */
+  async function saveManual(v: ManualStoreValues) {
+    setSaving(true);
+    try {
+      const p: Product = await api.createProduct({
+        productId: intoProductId || undefined,
+        name: intoProductId ? undefined : v.name,
+        manual: { storeName: v.storeName, link: v.link, price: v.price, regularPrice: v.regularPrice, validUntil: v.validUntil, title: v.title },
+      });
+      toast(intoProductId ? `${v.storeName} agregada al producto` : 'Producto agregado. Buscando el mismo modelo en otras tiendas…');
+      navigate(`/p/${p.id}`, { replace: true });
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function pasteFromClipboard() {
     try {
       const t = await navigator.clipboard.readText();
@@ -131,6 +161,18 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
       </header>
       {intoProduct && <p className="sub">Para comparar «{intoProduct.name}» en otra tienda.</p>}
 
+      <div className="seg mode-switch" role="tablist" aria-label="Tipo de tienda">
+        <button type="button" role="tab" aria-selected={mode === 'link'} className={mode === 'link' ? 'on' : ''} onClick={() => setMode('link')}>
+          Tienda en línea
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'manual'} className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>
+          Sin sitio web
+        </button>
+      </div>
+
+      {mode === 'manual' && <ManualStoreForm askName={!intoProductId} saving={saving} onSave={saveManual} />}
+
+      {mode === 'link' && (
       <form
         className="card"
         onSubmit={(e) => {
@@ -176,8 +218,9 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
         />
         <p className="hint">Tip: en Android puedes usar «Compartir → PrecioReal» desde el navegador o la app de la tienda.</p>
       </form>
+      )}
 
-      {preview && (
+      {mode === 'link' && preview && (
         <div className="card preview">
           {preview.existingProductId && (
             <div className="callout">

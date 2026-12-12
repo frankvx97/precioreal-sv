@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isManual } from '../../shared/manual';
 import { MAX_EVERY, SCHEDULE_PRESETS, UNIT_LABEL, describeSchedule, hasPriceChange, nextCheckAt, presetKey } from '../../shared/schedule';
 import type { CheckReport, CheckSchedule, ListingCheck, Product, ScheduleUnit } from '../../shared/types';
 import { ago, money } from '../util';
@@ -174,8 +175,10 @@ export function ScheduleEditor({
 /** "Próxima revisión" text for a product, from the listing that is due first. */
 export function nextCheckText(p: Product, sched: CheckSchedule): string {
   if (p.archived) return 'Archivado: no se revisa automáticamente.';
+  const web = p.listings.filter((l) => !isManual(l));
+  if (!web.length) return 'Las tiendas sin sitio web no se revisan solas: actualiza su precio cuando veas uno nuevo.';
   if (sched.mode === 'manual') return 'No se revisa sola: usa «Refrescar precio» cuando quieras.';
-  const next = p.listings
+  const next = web
     .map((l) => nextCheckAt(l.lastCheckedAt, sched, !!l.lastError))
     .filter((d): d is Date => !!d)
     .sort((a, b) => a.getTime() - b.getTime())[0];
