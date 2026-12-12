@@ -216,15 +216,13 @@ s {
 }
 /* Solo lo que flota sobre contenido necesita desenfoque; las tarjetas están sobre un fondo liso. */
 .tabbar,
-.glass-btn,
-.detail-bar::after {
+.glass-btn {
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
-  .glass-btn,
-  .detail-bar::after {
+  .glass-btn {
     background: var(--glass-2);
   }
 }
@@ -1103,7 +1101,7 @@ textarea.input {
   --st: 0;
   --p: 0;
   --pull: 0;
-  --bar-h: 56px;
+  --bar-h: 64px;
   --safe-top: env(safe-area-inset-top);
   gap: 0;
   margin-top: calc(-1 * max(12px, env(safe-area-inset-top)));
@@ -1117,16 +1115,66 @@ textarea.input {
   gap: 8px;
   height: calc(var(--bar-h) + var(--safe-top));
   padding: var(--safe-top) 0 0;
-  margin: 0 -8px;
+  margin: 0 -4px;
 }
-.detail-bar::after {
-  content: '';
+.detail-bar .glass-btn {
+  width: 48px;
+  height: 48px;
+}
+.detail-bar .glass-btn svg {
+  width: 24px;
+  height: 24px;
+}
+/*
+ * Desenfoque progresivo en lugar de una barra: capas con más blur cuanto más arriba, cada una con una máscara
+ * que la desvanece hacia abajo, más un tinte del color de fondo. Sin borde: el contenido se disuelve.
+ * Va más allá de la barra (+40px) para que la transición sea larga y suave.
+ * La opacidad va en cada capa, no en el contenedor: un padre con opacity < 1 anularía el backdrop-filter.
+ */
+.detail-bar-blur {
   position: absolute;
-  inset: 0 -8px;
+  top: 0;
+  left: -12px;
+  right: -12px;
+  height: calc(100% + 40px);
   z-index: -1;
-  background: var(--glass-2);
-  box-shadow: inset 0 -1px 0 var(--border);
+  pointer-events: none;
+}
+.detail-bar-blur > i {
+  position: absolute;
+  inset: 0;
   opacity: var(--p);
+}
+.detail-bar-blur > i:nth-child(1) {
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+  -webkit-mask: linear-gradient(#000 0%, #000 55%, transparent 100%);
+  mask: linear-gradient(#000 0%, #000 55%, transparent 100%);
+}
+.detail-bar-blur > i:nth-child(2) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask: linear-gradient(#000 0%, #000 40%, transparent 80%);
+  mask: linear-gradient(#000 0%, #000 40%, transparent 80%);
+}
+.detail-bar-blur > i:nth-child(3) {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask: linear-gradient(#000 0%, #000 25%, transparent 62%);
+  mask: linear-gradient(#000 0%, #000 25%, transparent 62%);
+}
+.detail-bar-blur > i:nth-child(4) {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-mask: linear-gradient(#000 0%, #000 12%, transparent 45%);
+  mask: linear-gradient(#000 0%, #000 12%, transparent 45%);
+}
+.detail-bar-blur > i:nth-child(5) {
+  background: linear-gradient(
+    color-mix(in srgb, var(--bg) 88%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 62%, transparent) 45%,
+    color-mix(in srgb, var(--bg) 0%, transparent) 100%
+  );
 }
 .detail-bar-title {
   flex: 1;
@@ -1368,6 +1416,10 @@ textarea.input {
   }
   .detail-bar {
     margin: 0 -12px;
+  }
+  .detail-bar-blur {
+    left: 0;
+    right: 0;
   }
   .detail-hero {
     margin: calc(-1 * var(--bar-h)) 0 0;
