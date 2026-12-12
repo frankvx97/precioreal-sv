@@ -1,6 +1,6 @@
 import type { Assessment, DailyPoint } from '../shared/analysis';
 import { freshToken } from './auth';
-import type { AppNotification, CheckReport, CheckSchedule, DiscoveryStep, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
+import type { AppNotification, HeroFit, CheckReport, CheckSchedule, DiscoveryStep, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
 
 export class ApiError extends Error {
   constructor(
@@ -63,6 +63,10 @@ export type SettingsView = Settings & { hasApiKey: boolean };
 export interface Me {
   id: string;
   email: string | null;
+  /** Name to show; the account itself only has an email. */
+  name: string | null;
+  /** Small square photo (data: URL); null = initials. */
+  avatar: string | null;
   since: string;
   limits: { maxProducts: number; maxListings: number; inactiveDays: number; checkAllCooldownMin: number; exempt: boolean };
   usage: { activeProducts: number };
@@ -70,6 +74,10 @@ export interface Me {
 
 export const api = {
   me: () => req<Me>('/me'),
+  updateMe: (body: { name?: string | null; avatar?: string | null }) =>
+    req<{ name: string | null; avatar: string | null }>('/me', { method: 'PATCH', json: body }),
+  /** Same-origin copy of one of the product's photos (to read its colours). */
+  photoUrl: (id: string, src: string) => `/api/products/${id}/photo?u=${encodeURIComponent(src)}`,
   stores: () => req<StoreInfo[]>('/stores'),
   preview: (url: string) => req<Preview>('/preview', { method: 'POST', json: { url } }),
   products: () => req<Product[]>('/products'),
@@ -86,7 +94,7 @@ export const api = {
   }) => req<Product>('/products', { method: 'POST', json: body }),
   updateProduct: (
     id: string,
-    body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>> & { schedule?: CheckSchedule | null },
+    body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>> & { heroImage?: string | null; heroFit?: HeroFit | null; schedule?: CheckSchedule | null },
   ) =>
     req<Product>(`/products/${id}`, { method: 'PATCH', json: body }),
   deleteProduct: (id: string) => req(`/products/${id}`, { method: 'DELETE' }),

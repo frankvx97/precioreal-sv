@@ -3,10 +3,11 @@ import { ALERT_TYPES, describeAlert } from '../../shared/alerts';
 import { marketInsights, signalInsights } from '../../shared/insights';
 import { contactLabel, isManual, isOfferExpired } from '../../shared/manual';
 import { externalLinks } from '../../shared/model';
-import type { AlertType, DiscoveryStep, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
+import type { AlertType, DiscoveryStep, HeroFit, Listing, MarketMatch, PricePoint, ProductJob } from '../../shared/types';
 import { api, type ProductDetail as Detail } from '../api';
 import { VERDICT_LABEL } from '../../shared/analysis';
 import { Empty, Icon, PriceGauge, ProductImage, ProgressBar, Spinner, TimedProgress, VERDICT_TONE } from '../components/bits';
+import { HeroPhoto } from '../components/hero';
 import { CheckLog, CheckResultCard, ScheduleEditor, nextCheckText, reportSummary } from '../components/checks';
 import { ManualEditForm, ManualPriceForm } from '../components/manual';
 import { PriceChart, STORE_COLORS } from '../components/PriceChart';
@@ -26,8 +27,13 @@ function useCollapsingHero() {
       const el = ref.current;
       if (!el) return;
       const y = Math.max(0, window.scrollY);
-      el.style.setProperty('--st', String(Math.min(y, 260)));
-      el.style.setProperty('--p', String(Math.min(1, y / 230).toFixed(3)));
+      const h = el.querySelector<HTMLElement>('.detail-hero')?.offsetHeight ?? 300;
+      el.style.setProperty('--st', String(Math.min(y, h)));
+      el.style.setProperty('--p', String(Math.min(1, y / (h * 0.75)).toFixed(3)));
+      // iOS rubber band at the top: the photo stretches a little instead of leaving a gap.
+      el.style.setProperty('--pull', String(Math.max(0, -window.scrollY)));
+      // Past this point the bar has its own blurred background: the buttons follow the theme, not the photo.
+      el.toggleAttribute('data-scrolled', y > h * 0.45);
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -45,6 +51,8 @@ function useCollapsingHero() {
 export function ProductDetail({ id }: { id: string }) {
   const { data, setData, error, loading, reload } = useAsync(() => api.product(id), [id], `product:${id}`);
   const rootRef = useCollapsingHero();
+  /** Light photo behind the top buttons → dark buttons (until the page scrolls under the bar). */
+  const [tone, setTone] = useState<'light' | 'dark'>('dark');
   const [refreshing, setRefreshing] = useState<false | 'all' | string>(false);
   /** Show the result card after a re-check started from this screen */
   const [showResult, setShowResult] = useState(false);
@@ -109,12 +117,32 @@ export function ProductDetail({ id }: { id: string }) {
     }
   }
 
+  /** Header photo or fit: shown at once, saved behind; back to what it was if saving fails. */
+  async function saveHero(body: { heroImage?: string | null; heroFit?: HeroFit | null }, optimistic: Partial<Detail['product']>) {
+    const prev = data!;
+    setData({ ...prev, product: { ...prev.product, ...optimistic } });
+    try {
+      const product = await api.updateProduct(id, body);
+      setData((d) => (d ? { ...d, product } : d));
+    } catch (e) {
+      setData(prev);
+      toast((e as Error).message, 'err');
+    }
+  }
+
   const stats = a.statsAll;
   const back = () => (history.state?.i > 0 ? history.back() : navigate('/'));
 
   return (
-    <div className="page detail" ref={rootRef}>
+    <div className="page detail" ref={rootRef} data-tone={tone}>
       <header className="detail-bar">
+        <div className="detail-bar-blur" aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
         <button className="icon-btn glass-btn" onClick={back} aria-label="Volver">
           {Icon.back}
         </button>
@@ -130,17 +158,19 @@ export function ProductDetail({ id }: { id: string }) {
         )}
       </header>
 
-      <div className="detail-hero">
-        <div className="detail-himg">
-          {p.image ? (
-            <img src={p.image} alt={p.name} decoding="async" referrerPolicy="no-referrer" />
-          ) : (
-            <span className="detail-noimg" aria-hidden>
-              {Icon.box}
-            </span>
-          )}
-        </div>
-      </div>
+      <HeroPhoto
+        detail={data}
+        onTone={setTone}
+        onPick={(heroImage) => saveHero({ heroImage }, { heroImage: heroImage ?? undefined })}
+        onFit={(heroFit) => saveHero({ heroFit }, { heroFit: heroFit ?? undefined })}
+        onSearch={async () => {
+          try {
+            setData(await api.discover(id, ['market']));
+          } catch (e) {
+            toast((e as Error).message, 'err');
+          }
+        }}
+      />
 
       <div className="detail-sheet">
         <i className="grabber" aria-hidden />
@@ -678,12 +708,12 @@ function ListingRow({
         </a>
         {onCheck && (
           <button className="link" onClick={onCheck}>
-            Revisar solo esta tienda
+            Revisar ahora
           </button>
         )}
         {onRemove && (
-          <button className="link danger" onClick={onRemove}>
-            Quitar
+          <button className="icon-btn sm listing-remove" onClick={onRemove} aria-label={`Quitar ${l.storeName}`} title="Quitar tienda">
+            {Icon.trash}
           </button>
         )}
       </div>
@@ -776,14 +806,14 @@ function ManualListingRow({
             </a>
           )}
           <button className="link" onClick={() => setOpen('price')}>
-            Actualizar precio
+            Nuevo precio
           </button>
           <button className="link" onClick={() => setOpen('edit')}>
             Editar
           </button>
           {onRemove && (
-            <button className="link danger" onClick={onRemove}>
-              Quitar
+            <button className="icon-btn sm listing-remove" onClick={onRemove} aria-label={`Quitar ${l.storeName}`} title="Quitar tienda">
+              {Icon.trash}
             </button>
           )}
         </div>

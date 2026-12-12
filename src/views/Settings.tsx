@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
-import { Spinner } from '../components/bits';
+import { Avatar, Icon, Spinner } from '../components/bits';
+import { patchMe, useMe } from '../me';
+import type { Me } from '../api';
 import { ScheduleEditor } from '../components/checks';
 import { ChangePassword } from './Auth';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../push';
-import { ago, toast, useAsync } from '../util';
+import { ago, navigate, toast, useAsync } from '../util';
 
 const CALLMEBOT_URL = 'https://www.callmebot.com/blog/free-api-whatsapp-messages/';
 
-export function Settings({ email, onLogout }: { email?: string; onLogout: () => void }) {
+export function Settings({ email, uid, onLogout }: { email?: string; uid: string; onLogout: () => void }) {
   const settings = useAsync(() => api.settings(), []);
-  const me = useAsync(() => api.me(), []);
+  const meData = useMe(uid);
+  const me = { data: meData };
   const stores = useAsync(() => api.stores(), []);
   const status = useAsync(() => api.status(), []);
   const [phone, setPhone] = useState('');
@@ -45,11 +48,14 @@ export function Settings({ email, onLogout }: { email?: string; onLogout: () => 
   return (
     <div className="page narrow">
       <header className="page-head">
-        <h1>Ajustes</h1>
+        <button className="icon-btn" onClick={() => (history.state?.i > 0 ? history.back() : navigate('/'))} aria-label="Volver">
+          {Icon.back}
+        </button>
+        <h1>Cuenta y ajustes</h1>
       </header>
 
       <section className="card">
-        <h2>Cuenta</h2>
+        <ProfileEditor me={meData} email={email} />
         <dl className="account">
           <dt>Correo</dt>
           <dd>{me.data?.email ?? email ?? '—'}</dd>
@@ -255,6 +261,101 @@ export function Settings({ email, onLogout }: { email?: string; onLogout: () => 
       <button className="btn btn-ghost block" onClick={onLogout}>
         Cerrar sesión
       </button>
+    </div>
+  );
+}
+
+/** Square crop, 192 px, JPEG: a few KB, enough for an avatar on any screen. */
+async function avatarFromFile(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const size = 192;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  bmp.close();
+  return c.toDataURL('image/jpeg', 0.82);
+}
+
+function ProfileEditor({ me, email }: { me: Me | null; email?: string }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState<'name' | 'photo' | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  useEffect(() => setName(me?.name ?? ''), [me?.name]);
+
+  async function save(key: 'name' | 'photo', body: { name?: string | null; avatar?: string | null }, done: string) {
+    setBusy(key);
+    try {
+      patchMe(await api.updateMe(body));
+      toast(done);
+    } catch (e) {
+      toast((e as Error).message, 'err');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="profile">
+      <div className="profile-photo">
+        <Avatar name={me?.name} email={me?.email ?? email} src={me?.avatar} size={72} />
+        <div className="profile-photo-actions">
+          <button type="button" className="btn sm" disabled={busy === 'photo'} onClick={() => fileRef.current?.click()}>
+            {busy === 'photo' ? <Spinner /> : me?.avatar ? 'Cambiar foto' : 'Subir foto'}
+          </button>
+          {me?.avatar && (
+            <button type="button" className="btn btn-ghost sm" disabled={busy === 'photo'} onClick={() => save('photo', { avatar: null }, 'Foto quitada')}>
+              Quitar
+            </button>
+          )}
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              try {
+                await save('photo', { avatar: await avatarFromFile(f) }, 'Foto guardada');
+              } catch {
+                toast('No se pudo leer esa imagen', 'err');
+              }
+            }}
+          />
+        </div>
+      </div>
+      <form
+        className="profile-name"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim() !== (me?.name ?? '')) save('name', { name: name.trim() || null }, 'Nombre guardado');
+        }}
+      >
+        <label className="label" htmlFor="profile-name">
+          Tu nombre
+        </label>
+        <div className="input-row">
+          <input
+            id="profile-name"
+            className="input"
+            autoComplete="name"
+            maxLength={60}
+            placeholder="Cómo quieres que te llamemos"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button className="btn" disabled={busy === 'name' || name.trim() === (me?.name ?? '')}>
+            {busy === 'name' ? <Spinner /> : 'Guardar'}
+          </button>
+        </div>
+        <p className="hint">Sin nombre, usamos las iniciales de tu correo.</p>
+      </form>
     </div>
   );
 }

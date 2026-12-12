@@ -216,15 +216,13 @@ s {
 }
 /* Solo lo que flota sobre contenido necesita desenfoque; las tarjetas están sobre un fondo liso. */
 .tabbar,
-.glass-btn,
-.detail-bar::after {
+.glass-btn {
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tabbar,
-  .glass-btn,
-  .detail-bar::after {
+  .glass-btn {
     background: var(--glass-2);
   }
 }
@@ -286,34 +284,36 @@ main {
 .sidenav {
   display: none;
 }
-/* Barra de pestañas flotante y, a su derecha en la misma línea, el botón de agregar (FAB). */
+/* Barra de pestañas flotante, solo en las pestañas raíz (Productos, Avisos): Productos · agregar · Avisos. */
 .tabbar {
-  --fab-space: calc(var(--tabbar-h) + 10px);
   position: fixed;
-  left: 12px;
-  right: calc(12px + var(--fab-space));
+  left: 50%;
   bottom: var(--tabbar-gap);
   z-index: 20;
+  width: min(calc(100% - 24px), 360px);
+  transform: translateX(-50%);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
   height: var(--tabbar-h);
   padding: 6px;
-  border-radius: 24px;
+  border-radius: 999px;
   box-shadow: inset 0 1px 0 var(--hi), inset 0 -1px 0 var(--lo), var(--shadow-float);
-  view-transition-name: tabbar;
 }
-.tabbar a {
+.tabbar a:not(.fab) {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  border-radius: 18px;
+  height: 100%;
+  border-radius: 999px;
   color: var(--muted);
   text-decoration: none;
   font-size: 11px;
   font-weight: 500;
-  transition: color 0.2s var(--ease), background-color 0.2s var(--ease);
+  transition: color 0.2s var(--ease), background-color 0.2s var(--ease), transform 0.15s var(--ease);
 }
 .tabbar a svg {
   width: 22px;
@@ -326,36 +326,140 @@ main {
 .tabbar a:active {
   transform: scale(0.96);
 }
+/* Agregar: círculo de acento en el centro, un poco más alto que la barra para que se lea como la acción principal. */
 .fab {
-  position: fixed;
-  right: 12px;
-  bottom: var(--tabbar-gap);
-  z-index: 21;
-  width: var(--tabbar-h);
-  height: var(--tabbar-h);
+  width: 60px;
+  height: 60px;
+  margin: -10px 4px 0;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: var(--accent);
   color: var(--accent-ink);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.12), var(--shadow-float);
-  view-transition-name: fab;
-  transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.12), 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent);
+  transition: transform 0.2s var(--ease);
 }
 .fab svg {
   width: 26px;
   height: 26px;
 }
-.fab:active {
+.tabbar .fab:active {
   transform: scale(0.94);
 }
-/* En la pantalla de agregar, el FAB se vuelve vidrio con el ícono en acento: indica dónde estás. */
-.fab.on {
-  background: var(--glass-2);
+/* Sin barra (detalle, agregar, ajustes) no hace falta reservarle espacio abajo. */
+.shell:not(.with-tabbar) main {
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+}
+/*
+ * Desenfoque progresivo bajo la barra, igual que arriba en el detalle: capas con más blur cuanto más abajo,
+ * cada una desvanecida hacia arriba con una máscara, más un tinte del fondo.
+ */
+.bottom-blur {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 19;
+  height: calc(var(--tabbar-h) + var(--tabbar-gap) + 44px);
+  pointer-events: none;
+}
+.bottom-blur > i {
+  position: absolute;
+  inset: 0;
+}
+.bottom-blur > i:nth-child(1) {
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+  -webkit-mask: linear-gradient(to top, #000 0%, #000 55%, transparent 100%);
+  mask: linear-gradient(to top, #000 0%, #000 55%, transparent 100%);
+}
+.bottom-blur > i:nth-child(2) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask: linear-gradient(to top, #000 0%, #000 40%, transparent 80%);
+  mask: linear-gradient(to top, #000 0%, #000 40%, transparent 80%);
+}
+.bottom-blur > i:nth-child(3) {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask: linear-gradient(to top, #000 0%, #000 25%, transparent 62%);
+  mask: linear-gradient(to top, #000 0%, #000 25%, transparent 62%);
+}
+.bottom-blur > i:nth-child(4) {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-mask: linear-gradient(to top, #000 0%, #000 12%, transparent 45%);
+  mask: linear-gradient(to top, #000 0%, #000 12%, transparent 45%);
+}
+.bottom-blur > i:nth-child(5) {
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--bg) 85%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 55%, transparent) 45%,
+    color-mix(in srgb, var(--bg) 0%, transparent) 100%
+  );
+}
+
+/* ---------- avatar ---------- */
+.avatar {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--accent-soft);
   color: var(--accent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.2);
-  backdrop-filter: blur(14px) saturate(1.2);
-  box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-float);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+  user-select: none;
+}
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.account-btn {
+  flex: none;
+  text-decoration: none;
+  display: inline-flex;
+  align-self: flex-start;
+  margin-top: 2px;
+  border-radius: 50%;
+  transition: transform 0.15s var(--ease);
+}
+.account-btn:active {
+  transform: scale(0.95);
+}
+.profile {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 16px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.profile-photo {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.profile-photo-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.profile-name .input-row {
+  margin: 0;
+}
+.profile-name .input {
+  flex: 1;
+  min-width: 0;
+}
+.profile-name .hint {
+  margin-top: 8px;
 }
 .icon-wrap {
   position: relative;
@@ -387,7 +491,8 @@ main {
     grid-template-columns: 232px 1fr;
   }
   .tabbar,
-  .fab {
+  .bottom-blur,
+  .account-btn {
     display: none;
   }
   main {
@@ -445,6 +550,15 @@ main {
   }
   .sidenav .badge {
     margin-left: auto;
+  }
+  .sidenav .sidenav-account {
+    margin-top: auto;
+  }
+  .sidenav-account-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .hide-desktop {
     display: none !important;
@@ -609,9 +723,27 @@ main {
 textarea.input {
   resize: vertical;
 }
+/* Desplegable propio: misma altura y padding que los campos, flecha dibujada (la nativa varía por sistema). */
 .select {
+  appearance: none;
+  -webkit-appearance: none;
   width: auto;
-  padding-right: 10px;
+  max-width: 100%;
+  padding: 10px 40px 10px 14px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 22px;
+  color: var(--text);
+  cursor: pointer;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a92a5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 16px;
+}
+.select:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 .label {
   display: block;
@@ -1088,13 +1220,71 @@ textarea.input {
   font-size: 14px;
   cursor: pointer;
 }
+.radio,
+.check {
+  line-height: 22px;
+}
+/* Casillas propias: la nativa en tema oscuro es un cuadro gris que no combina. */
 .radio input,
 .check input {
-  margin-top: 3px;
-  accent-color: var(--accent);
-  width: 18px;
-  height: 18px;
+  appearance: none;
+  -webkit-appearance: none;
   flex: none;
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  display: grid;
+  place-content: center;
+  border-radius: 7px;
+  border: 1.5px solid color-mix(in srgb, var(--text) 30%, transparent);
+  background: var(--surface);
+  cursor: pointer;
+  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease);
+}
+.radio input {
+  border-radius: 50%;
+}
+.check input::after {
+  content: '';
+  width: 11px;
+  height: 6px;
+  border-left: 2px solid var(--accent-ink);
+  border-bottom: 2px solid var(--accent-ink);
+  transform: translateY(-1px) rotate(-45deg) scale(0);
+  transition: transform 0.15s var(--ease);
+}
+.radio input::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--accent-ink);
+  transform: scale(0);
+  transition: transform 0.15s var(--ease);
+}
+.check input:checked,
+.radio input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.check input:checked::after {
+  transform: translateY(-1px) rotate(-45deg) scale(1);
+}
+.radio input:checked::after {
+  transform: scale(1);
+}
+.check input:focus-visible,
+.radio input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.check input:disabled,
+.radio input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.card > .check {
+  margin-top: 16px;
 }
 
 /* ---------- detalle: foto grande que se encoge al hacer scroll ---------- */
@@ -1102,7 +1292,8 @@ textarea.input {
 .detail {
   --st: 0;
   --p: 0;
-  --bar-h: 56px;
+  --pull: 0;
+  --bar-h: 64px;
   --safe-top: env(safe-area-inset-top);
   gap: 0;
   margin-top: calc(-1 * max(12px, env(safe-area-inset-top)));
@@ -1116,16 +1307,66 @@ textarea.input {
   gap: 8px;
   height: calc(var(--bar-h) + var(--safe-top));
   padding: var(--safe-top) 0 0;
-  margin: 0 -8px;
+  margin: 0 -4px;
 }
-.detail-bar::after {
-  content: '';
+.detail-bar .glass-btn {
+  width: 48px;
+  height: 48px;
+}
+.detail-bar .glass-btn svg {
+  width: 24px;
+  height: 24px;
+}
+/*
+ * Desenfoque progresivo en lugar de una barra: capas con más blur cuanto más arriba, cada una con una máscara
+ * que la desvanece hacia abajo, más un tinte del color de fondo. Sin borde: el contenido se disuelve.
+ * Va más allá de la barra (+40px) para que la transición sea larga y suave.
+ * La opacidad va en cada capa, no en el contenedor: un padre con opacity < 1 anularía el backdrop-filter.
+ */
+.detail-bar-blur {
   position: absolute;
-  inset: 0 -8px;
+  top: 0;
+  left: -12px;
+  right: -12px;
+  height: calc(100% + 40px);
   z-index: -1;
-  background: var(--glass-2);
-  box-shadow: inset 0 -1px 0 var(--border);
+  pointer-events: none;
+}
+.detail-bar-blur > i {
+  position: absolute;
+  inset: 0;
   opacity: var(--p);
+}
+.detail-bar-blur > i:nth-child(1) {
+  -webkit-backdrop-filter: blur(1px);
+  backdrop-filter: blur(1px);
+  -webkit-mask: linear-gradient(#000 0%, #000 55%, transparent 100%);
+  mask: linear-gradient(#000 0%, #000 55%, transparent 100%);
+}
+.detail-bar-blur > i:nth-child(2) {
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  -webkit-mask: linear-gradient(#000 0%, #000 40%, transparent 80%);
+  mask: linear-gradient(#000 0%, #000 40%, transparent 80%);
+}
+.detail-bar-blur > i:nth-child(3) {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask: linear-gradient(#000 0%, #000 25%, transparent 62%);
+  mask: linear-gradient(#000 0%, #000 25%, transparent 62%);
+}
+.detail-bar-blur > i:nth-child(4) {
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  -webkit-mask: linear-gradient(#000 0%, #000 12%, transparent 45%);
+  mask: linear-gradient(#000 0%, #000 12%, transparent 45%);
+}
+.detail-bar-blur > i:nth-child(5) {
+  background: linear-gradient(
+    color-mix(in srgb, var(--bg) 88%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 62%, transparent) 45%,
+    color-mix(in srgb, var(--bg) 0%, transparent) 100%
+  );
 }
 .detail-bar-title {
   flex: 1;
@@ -1139,31 +1380,59 @@ textarea.input {
   opacity: calc((var(--p) - 0.75) * 4);
   transform: translateY(calc((1 - var(--p)) * 6px));
 }
+/* Foto a sangre completa: cubre todo el ancho y pasa por detrás de la barra de estado. */
 .detail-hero {
   position: relative;
   z-index: 1;
-  height: calc(300px + var(--safe-top));
+  height: calc(min(62vh, 560px) + var(--safe-top));
   margin: calc(-1 * (var(--bar-h) + var(--safe-top))) -16px 0;
-  padding: calc(var(--bar-h) + var(--safe-top)) 16px 44px;
-  display: grid;
-  place-items: center;
-  background: radial-gradient(70% 60% at 50% 45%, var(--hero-1), var(--hero-2));
   overflow: hidden;
+  background: var(--surface-2);
 }
-.detail-himg {
+.detail-hero.empty {
+  height: calc(240px + var(--safe-top));
   display: grid;
   place-items: center;
-  transform-origin: 50% 40%;
-  transform: translateY(calc(var(--st) * 0.8px)) scale(calc(1 - 0.5 * var(--p)));
-  opacity: calc(1 - 0.75 * var(--p));
-  will-change: transform, opacity;
-  mix-blend-mode: multiply; /* funde el fondo blanco de la foto con el degradado */
+  padding-top: calc(var(--bar-h) + var(--safe-top));
+  background: radial-gradient(70% 60% at 50% 45%, var(--hero-1), var(--hero-2));
 }
-.detail-himg img {
-  display: block;
-  width: min(62vw, 220px);
-  height: min(62vw, 200px);
-  object-fit: contain;
+/* Velo arriba (para leer los botones sobre cualquier foto) y oscurecido que crece al colapsar. */
+.detail-hero::before,
+.detail-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.detail-hero::before {
+  background: linear-gradient(rgba(0, 0, 0, 0.28), transparent calc(var(--bar-h) + var(--safe-top) + 48px));
+}
+.detail-hero::after {
+  background: #000;
+  opacity: calc(0.35 * var(--p));
+}
+.detail-hero.empty::before,
+.detail-hero.empty::after {
+  display: none;
+}
+/* Al hacer scroll la foto sube más lento que la página (parallax) y se aleja un poco: la hoja la va tapando. */
+.detail-himg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform-origin: 50% 0;
+  transform: translateY(calc(var(--st) * 0.45px)) scale(calc(1.06 - 0.06 * var(--p) + var(--pull, 0) * 0.0025));
+  will-change: transform;
+  animation: photo-in 0.5s var(--ease) both;
+}
+@keyframes photo-in {
+  from {
+    opacity: 0;
+  }
 }
 .detail-noimg {
   display: grid;
@@ -1176,18 +1445,200 @@ textarea.input {
   width: 56px;
   height: 56px;
 }
-@media (prefers-color-scheme: dark) {
-  .detail-himg {
-    mix-blend-mode: normal;
-  }
-  .detail-himg img {
-    background: #fff;
-    border-radius: 24px;
-    padding: 14px;
-    width: min(56vw, 200px);
-    height: min(56vw, 200px);
+/* Ajustar: la foto completa, sobre su propio color de fondo (packshots) o sobre una copia desenfocada de sí misma. */
+.detail-hero.fit-contain .detail-himg {
+  top: calc(var(--safe-top) + var(--bar-h));
+  left: 20px;
+  width: calc(100% - 40px);
+  height: calc(100% - var(--safe-top) - var(--bar-h) - 52px);
+  object-fit: contain;
+  transform-origin: 50% 50%;
+  transform: translateY(calc(var(--st) * 0.45px)) scale(calc(1 - 0.08 * var(--p) + var(--pull, 0) * 0.002));
+}
+.detail-hbackdrop {
+  position: absolute;
+  inset: -48px;
+  width: calc(100% + 96px);
+  height: calc(100% + 96px);
+  object-fit: cover;
+  filter: blur(36px) saturate(1.3);
+  opacity: 0.85;
+  transform: translateY(calc(var(--st) * 0.45px));
+}
+.detail-hero.solid {
+  transition: background-color 0.3s var(--ease);
+}
+/* Foto clara detrás de los botones: sin velo oscuro y botones claros con íconos oscuros. */
+.detail-hero.tone-light::before {
+  background: linear-gradient(rgba(255, 255, 255, 0.35), transparent calc(var(--bar-h) + var(--safe-top) + 32px));
+}
+.detail-bar .glass-btn,
+.photo-btn {
+  transition: background-color 0.25s var(--ease), color 0.25s var(--ease), transform 0.15s var(--ease);
+}
+.detail[data-tone='light']:not([data-scrolled]) .detail-bar .glass-btn,
+.detail-hero.tone-light .photo-btn {
+  --rim-1: rgba(255, 255, 255, 0.95);
+  --rim-2: rgba(255, 255, 255, 0.4);
+  --rim-3: rgba(17, 24, 39, 0.1);
+  background: rgba(255, 255, 255, 0.78);
+  color: #11141c;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 1px 2px rgba(17, 24, 39, 0.08), 0 6px 18px rgba(17, 24, 39, 0.12);
+}
+/* Foto oscura: botones oscuros con íconos blancos (también en tema claro). */
+.detail[data-tone='dark']:not([data-scrolled]) .detail-bar .glass-btn,
+.detail-hero:not(.tone-light):not(.empty) .photo-btn {
+  --rim-1: rgba(255, 255, 255, 0.22);
+  --rim-2: rgba(255, 255, 255, 0.05);
+  --rim-3: rgba(0, 0, 0, 0.2);
+  background: rgba(16, 19, 27, 0.42);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+.photo-btn {
+  appearance: none;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  bottom: 44px;
+  width: auto;
+  height: 40px;
+  padding: 0 14px 0 12px;
+  gap: 8px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  opacity: calc(1 - 2 * var(--p));
+}
+.photo-btn:active {
+  transform: scale(0.96);
+}
+.detail-hero.empty .photo-btn {
+  bottom: 40px;
+}
+
+/* ---------- hoja inferior (dialog) ---------- */
+dialog.sheet {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overscroll-behavior: contain;
+}
+dialog.sheet:not([open]) {
+  display: none;
+}
+/* Velo ligero: la foto de arriba sigue visible para comparar mientras eliges. */
+dialog.sheet::backdrop {
+  background: rgba(5, 7, 12, 0.22);
+  animation: fade-in 0.25s var(--ease);
+}
+.sheet-body {
+  width: min(100%, 560px);
+  max-height: 78dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  border-radius: 28px 28px 0 0;
+  padding: 10px 20px calc(24px + env(safe-area-inset-bottom));
+  box-shadow: inset 0 1px 0 var(--hi), var(--shadow-float);
+  animation: sheet-up 0.42s var(--ease-nav);
+}
+.sheet-body > .grabber {
+  opacity: 1;
+  margin-bottom: 6px;
+}
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+.sheet-head h2 {
+  font-size: 18px;
+}
+.sheet-body .subhead {
+  margin: 20px 0 10px;
+}
+.sheet-body .hint {
+  margin-top: 10px;
+}
+.sheet-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sheet-empty .hint {
+  margin: 0;
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
   }
 }
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (min-width: 900px) {
+  dialog.sheet {
+    align-items: center;
+  }
+  .sheet-body {
+    border-radius: 28px;
+    padding-bottom: 24px;
+    animation: rise 0.3s var(--ease);
+  }
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+.photo-grid button {
+  appearance: none;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--border);
+  transition: transform 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+.photo-grid button.on {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent);
+}
+.photo-grid button:active {
+  transform: scale(0.96);
+}
+.photo-grid img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
 .detail-sheet {
   position: relative;
   z-index: 2;
@@ -1285,9 +1736,14 @@ textarea.input {
   .detail-bar {
     margin: 0 -12px;
   }
+  .detail-bar-blur {
+    left: 0;
+    right: 0;
+  }
   .detail-hero {
     margin: calc(-1 * var(--bar-h)) 0 0;
     border-radius: 24px;
+    height: min(56vh, 520px);
   }
   .detail-sheet {
     margin: -28px 0 0;
@@ -1560,14 +2016,18 @@ textarea.input {
 .listing-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 16px;
+  align-items: center;
+  gap: 0 14px;
   font-size: 14px;
 }
 .listing-actions .link {
   white-space: nowrap;
 }
-.listing-actions .link.danger {
-  margin-left: auto;
+.listing-actions .listing-remove {
+  margin: 4px -8px 0 auto;
+}
+.listing-actions .listing-remove:hover {
+  color: var(--bad-strong);
 }
 
 .alerts li {
@@ -2289,7 +2749,7 @@ textarea.input {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 4px 0 8px;
+  margin: 12px 0 0;
 }
 .schedule-editor > .select {
   align-self: flex-start;
@@ -2439,8 +2899,7 @@ textarea.input {
     opacity: 0.9;
   }
 }
-::view-transition-group(tabbar),
-::view-transition-group(fab),
+/* La barra inferior viaja con su página (se va con la lista al entrar a un producto); el menú lateral se queda. */
 ::view-transition-group(sidenav) {
   animation: none;
 }
@@ -2453,7 +2912,7 @@ textarea.input {
     animation-duration: 0.01ms !important;
   }
   .detail-himg {
-    transform: none;
+    transform: translateY(calc(var(--st) * 0.45px));
   }
   .spinner {
     animation-duration: 1.2s !important;

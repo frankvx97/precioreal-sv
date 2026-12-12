@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parsePrice } from '../server/extract';
+import { magentoGallery, parsePrice, uniqueImages } from '../server/extract';
 import { adapterFor, normalizeUrl } from '../server/stores';
 import { parsePricesmartProduct, pricesmartSku } from '../server/stores/pricesmart';
 import { parseVtexProduct, vtexSlug } from '../server/stores/vtex';
@@ -97,5 +97,39 @@ describe('urls', () => {
     expect(normalizeUrl('Mira esta tele https://sv.siman.com/tv/p?utm_source=wa&x=1 !')).toBe('https://sv.siman.com/tv/p?x=1');
     expect(normalizeUrl('www.prado.com.sv/abc')).toBe('https://www.prado.com.sv/abc');
     expect(normalizeUrl('hola')).toBeNull();
+  });
+});
+
+describe('product photos', () => {
+  it('keeps every gallery photo from the VTEX API, main one first', () => {
+    const x = parseVtexProduct(JSON.parse(fx('siman-api-1.json'))[0]);
+    expect(x.images!.length).toBeGreaterThan(1);
+    expect(x.images![0]).toBe(x.image);
+  });
+
+  it('reads all PriceSmart localized images', () => {
+    const r = JSON.parse(fx('pricesmart-1.json')).data.products.results[0];
+    const x = parsePricesmartProduct(r);
+    expect(x.images!.length).toBeGreaterThan(1);
+    expect(new Set(x.images).size).toBe(x.images!.length);
+  });
+
+  it('dedupes photos that differ only by cache-busting query strings', () => {
+    expect(uniqueImages(['https://a.com/1.jpg?v=1', 'https://a.com/1.jpg?v=2', undefined, 'data:x', 'https://a.com/2.jpg'])).toEqual([
+      'https://a.com/1.jpg?v=1',
+      'https://a.com/2.jpg',
+    ]);
+    expect(uniqueImages([])).toBeUndefined();
+  });
+
+  it('parses the Magento gallery init JSON', () => {
+    const html = '<script type="text/x-magento-init">{"[data-gallery-role=gallery-placeholder]":{"mage/gallery/gallery":{"data":[{"thumb":"t.jpg","img":"i.jpg","full":"https:\\/\\/s.com\\/media\\/a.jpg"},{"full":"https:\\/\\/s.com\\/media\\/b.jpg"}]}}}</script>';
+    expect(magentoGallery(html, 'https://s.com/p')).toEqual(['https://s.com/media/a.jpg', 'https://s.com/media/b.jpg']);
+  });
+
+  it('a store page with only one photo still reports it in the list', () => {
+    const url = 'https://www.lacuracaonline.com/elsalvador/x.html';
+    const x = adapterFor(url).parseHtml!(fx('curacao-1.html'), url);
+    expect(x.images).toEqual([x.image]);
   });
 });

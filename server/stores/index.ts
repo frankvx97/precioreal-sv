@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import type { ScrapeResult, StoreInfo } from '../../shared/types';
-import { absUrl, type Extracted, fromJsonLd, fromMagento, fromMeta, merge, parsePrice } from '../extract';
+import { absUrl, type Extracted, fromJsonLd, fromMagento, fromMeta, magentoGallery, merge, parsePrice, uniqueImages } from '../extract';
 import { fetchText, HttpError } from '../http';
 import { scrapePricesmart } from './pricesmart';
 import { scrapeVtex } from './vtex';
@@ -15,6 +15,31 @@ export interface StoreAdapter {
   parseHtml?: (html: string, url: string) => Extracted;
   /** Some sites (Unicomer/Fastly) reject spoofed browser UAs but accept honest bots. */
   honestUA?: boolean;
+  /** Extra product photos when the page itself only exposes one (galleries loaded by JavaScript). Best effort. */
+  gallery?: (url: string, x: Extracted) => Promise<string[] | undefined>;
+}
+
+/**
+ * Magento 2 loads the product gallery with JavaScript, so the HTML only has the main photo. Its public GraphQL
+ * endpoint lists the whole gallery by SKU. Tries the store-view prefix (/elsalvador/) first. Never throws.
+ */
+async function magentoGraphqlGallery(url: string, x: Extracted): Promise<string[] | undefined> {
+  if (!x.sku) return undefined;
+  const u = new URL(url);
+  const prefix = u.pathname.match(/^\/([a-z_]+)\//)?.[1];
+  const query = `{products(filter:{sku:{eq:${JSON.stringify(x.sku)}}}){items{media_gallery{url disabled}}}}`;
+  for (const base of [prefix ? `${u.origin}/${prefix}/graphql` : null, `${u.origin}/graphql`]) {
+    if (!base) continue;
+    try {
+      const { text } = await fetchText(`${base}?query=${encodeURIComponent(query)}`, { timeoutMs: 5000, retries: 0, headers: { Accept: 'application/json' } });
+      const items = JSON.parse(text)?.data?.products?.items ?? [];
+      const urls = (items[0]?.media_gallery ?? []).filter((m: any) => m?.url && !m.disabled).map((m: any) => String(m.url));
+      if (urls.length) return uniqueImages(urls);
+    } catch {
+      /* next */
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -42,7 +67,7 @@ export async function fetchPage(url: string, honestFirst = false): Promise<strin
 
 function standard(html: string, url: string): Extracted {
   const $ = cheerio.load(html);
-  return merge(fromJsonLd($, url), fromMagento($), fromMeta($, url));
+  return merge(fromJsonLd($, url), fromMagento($), fromMeta($, url), { images: magentoGallery(html, url) });
 }
 
 /** Unicomer (La Curacao, Tropigas) Magento sites: JSON-LD images are broken, prefer og:image. */
@@ -57,8 +82,9 @@ function unicomer(html: string, url: string): Extracted {
     { image: meta.image, title: ld?.title },
     mag,
     { price: meta.price, via: 'meta' },
-    ld ? { ...ld, image: undefined } : null,
+    ld ? { ...ld, image: undefined, images: undefined } : null,
     meta,
+    { images: magentoGallery(html, url) },
   );
   if (old && out.price && old > out.price) out.regularPrice = old;
   if (stockTxt) out.inStock = !/agotado|no disponible|out of stock/.test(stockTxt);
@@ -96,6 +122,7 @@ export const ADAPTERS: StoreAdapter[] = [
     info: { id: 'curacao', name: 'La Curacao', hosts: ['lacuracaonline.com'], homepage: 'https://www.lacuracaonline.com/elsalvador/', supported: 'full' },
     parseHtml: unicomer,
     honestUA: true,
+    gallery: magentoGraphqlGallery,
   },
   {
     info: {
@@ -106,6 +133,7 @@ export const ADAPTERS: StoreAdapter[] = [
       supported: 'full',
     },
     parseHtml: unicomer,
+    gallery: magentoGraphqlGallery,
     honestUA: true,
   },
   {
@@ -126,6 +154,7 @@ export const ADAPTERS: StoreAdapter[] = [
   {
     info: { id: 'prado', name: 'Almacenes Prado', hosts: ['prado.com.sv'], homepage: 'https://www.prado.com.sv/', supported: 'full' },
     parseHtml: standard,
+    gallery: magentoGraphqlGallery,
     honestUA: true,
   },
   {
@@ -213,12 +242,17 @@ export async function scrapeUrl(url: string): Promise<ScrapeResult> {
         const fromHtml = adapter.parseHtml(html, url);
         x = x ? { ...merge(x, fromHtml), signals: x.signals ?? fromHtml.signals } : fromHtml;
         if (x.image) x.image = absUrl(x.image, url);
+        x.images = uniqueImages([x.image, ...(x.images ?? []).map((i) => absUrl(i, url))]);
       } catch (e) {
         // The API already answered (e.g. Siman out of stock, page behind Incapsula): keep what it gave us.
         if (!x) throw e;
       }
     }
     if (!x && apiError) throw apiError;
+    if (x && adapter.gallery && (x.images?.length ?? 0) <= 1) {
+      const more = await adapter.gallery(url, x).catch(() => undefined);
+      if (more?.length) x.images = uniqueImages([x.image, ...more]);
+    }
     if (!x || (x.price == null && x.inStock !== false)) {
       return { ...base, ok: false, title: x?.title, image: x?.image, error: 'No encontré el precio en la página' };
     }
@@ -234,6 +268,7 @@ export async function scrapeUrl(url: string): Promise<ScrapeResult> {
       regularPrice: x.regularPrice ?? null,
       inStock: x.inStock ?? (x.price != null ? true : null),
       image: x.image,
+      images: x.images,
       sku: x.sku,
       currency: 'USD',
       via: x.via,

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import { signOut, useAuth } from './auth';
-import { Icon, Spinner, Toasts } from './components/bits';
+import { Avatar, Icon, Spinner, Toasts } from './components/bits';
+import { useMe } from './me';
+import type { Me } from './api';
 import { findUrl, navigate, toast, useLocation } from './util';
 import { AddProduct } from './views/AddProduct';
 import { Invite, Login, NewPassword, Recover } from './views/Auth';
@@ -27,6 +29,7 @@ export function App() {
   const loc = useLocation();
   const user = useAuth();
   const [unread, setUnread] = useState(0);
+  const me = useMe(user ? user.id : undefined);
 
   const refreshUnread = useCallback(() => {
     api.notifications().then((n) => setUnread(n.filter((x) => !x.read).length)).catch(() => {});
@@ -75,10 +78,10 @@ export function App() {
     view = <Notifications onRead={refreshUnread} />;
     tab = 'notifs';
   } else if (path === '/ajustes') {
-    view = <Settings email={user.email} onLogout={() => signOut().catch((e) => toast((e as Error).message, 'err'))} />;
+    view = <Settings email={user.email} uid={user.id} onLogout={() => signOut().catch((e) => toast((e as Error).message, 'err'))} />;
     tab = 'settings';
   } else {
-    view = <Home />;
+    view = <Home account={<AccountButton me={me} email={user.email} />} />;
     tab = 'home';
   }
 
@@ -89,8 +92,11 @@ export function App() {
     else window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const showTabbar = tab === 'home' || tab === 'notifs';
+  const accountName = me?.name ?? null;
+
   return (
-    <div className={`shell${pm ? ' at-detail' : ''}`}>
+    <div className={`shell${pm ? ' at-detail' : ''}${showTabbar ? ' with-tabbar' : ''}`}>
       <nav className="sidenav" aria-label="Principal">
         <a href="/" className="brand" onClick={go('/')}>
           <img src="/icon.svg" alt="" width={30} height={30} />
@@ -103,42 +109,67 @@ export function App() {
           {Icon.plus} Agregar
         </a>
         <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
-          {Icon.bell} Notificaciones {unread > 0 && <span className="badge">{unread}</span>}
+          {Icon.bell} Avisos {unread > 0 && <span className="badge">{unread}</span>}
         </a>
-        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} aria-current={tab === 'settings' ? 'page' : undefined} onClick={go('/ajustes')}>
-          {Icon.gear} Ajustes
+        <a
+          href="/ajustes"
+          className={`sidenav-account${tab === 'settings' ? ' on' : ''}`}
+          aria-current={tab === 'settings' ? 'page' : undefined}
+          onClick={go('/ajustes')}
+        >
+          <Avatar name={accountName} email={user.email} src={me?.avatar} size={28} />
+          <span className="sidenav-account-name">{accountName ?? 'Cuenta y ajustes'}</span>
         </a>
       </nav>
       <main>{view}</main>
-      <nav className="tabbar" aria-label="Principal">
-        <a href="/" className={tab === 'home' ? 'on' : ''} aria-current={tab === 'home' ? 'page' : undefined} onClick={go('/')}>
-          {Icon.home}
-          <span>Productos</span>
-        </a>
-        <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
-          <span className="icon-wrap">
-            {Icon.bell}
-            {unread > 0 && <span className="badge">{unread > 9 ? '9+' : unread}</span>}
-          </span>
-          <span>Avisos</span>
-          {unread > 0 && <span className="sr-only">, {unread} sin leer</span>}
-        </a>
-        <a href="/ajustes" className={tab === 'settings' ? 'on' : ''} aria-current={tab === 'settings' ? 'page' : undefined} onClick={go('/ajustes')}>
-          {Icon.gear}
-          <span>Ajustes</span>
-        </a>
-      </nav>
-      {/* Fuera de la barra: un ancestro con backdrop-filter rompería su position: fixed */}
-      <a
-        href="/agregar"
-        className={`fab ${tab === 'add' ? 'on' : ''}`}
-        aria-current={tab === 'add' ? 'page' : undefined}
-        onClick={go('/agregar')}
-        aria-label="Agregar producto"
-      >
-        {Icon.plus}
-      </a>
+      {showTabbar && (
+        <>
+          {/* Desenfoque progresivo detrás de la barra: el contenido se disuelve en lugar de cortarse. */}
+          <div className="bottom-blur" aria-hidden>
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
+          <nav className="tabbar" aria-label="Principal">
+            <a href="/" className={tab === 'home' ? 'on' : ''} aria-current={tab === 'home' ? 'page' : undefined} onClick={go('/')}>
+              {Icon.home}
+              <span>Productos</span>
+            </a>
+            <a href="/agregar" className="fab" onClick={go('/agregar')} aria-label="Agregar producto">
+              {Icon.plus}
+            </a>
+            <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
+              <span className="icon-wrap">
+                {Icon.bell}
+                {unread > 0 && <span className="badge">{unread > 9 ? '9+' : unread}</span>}
+              </span>
+              <span>Avisos</span>
+              {unread > 0 && <span className="sr-only">, {unread} sin leer</span>}
+            </a>
+          </nav>
+        </>
+      )}
       <Toasts />
     </div>
+  );
+}
+
+/** Top-right of the product list: the person's photo or initials, opens account and settings. */
+function AccountButton({ me, email }: { me: Me | null; email?: string }) {
+  return (
+    <a
+      href="/ajustes"
+      className="account-btn"
+      aria-label="Cuenta y ajustes"
+      onClick={(e) => {
+        if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+        e.preventDefault();
+        navigate('/ajustes');
+      }}
+    >
+      <Avatar name={me?.name} email={me?.email ?? email} src={me?.avatar} size={44} />
+    </a>
   );
 }
