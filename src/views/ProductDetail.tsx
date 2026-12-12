@@ -539,8 +539,8 @@ function productPhotos(p: Detail['product']): string[] {
 }
 
 /**
- * Full-bleed photo at the top of the product page. When the stores list more than one photo, a button opens a
- * strip to pick which one goes here (the list keeps the store's main photo).
+ * Full-bleed photo at the top of the product page: one photo, the store's first by default. When the stores list
+ * more than one, "Cambiar foto" opens a strip to pick another (the list keeps the store's main photo).
  */
 function HeroPhoto({ product: p, onPick }: { product: Detail['product']; onPick: (url: string | null) => Promise<void> }) {
   const photos = productPhotos(p);
@@ -561,10 +561,7 @@ function HeroPhoto({ product: p, onPick }: { product: Detail['product']; onPick:
         {photos.length > 1 && !open && (
           <button type="button" className="photo-btn glass-btn" aria-expanded={false} onClick={() => setOpen(true)}>
             {Icon.photos}
-            <span>
-              {Math.max(1, photos.indexOf(src ?? '') + 1)}/{photos.length}
-            </span>
-            <span className="sr-only">: elegir la foto del encabezado</span>
+            <span>Cambiar foto</span>
           </button>
         )}
         {open && (
