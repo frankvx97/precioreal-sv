@@ -1102,6 +1102,7 @@ textarea.input {
 .detail {
   --st: 0;
   --p: 0;
+  --pull: 0;
   --bar-h: 56px;
   --safe-top: env(safe-area-inset-top);
   gap: 0;
@@ -1139,31 +1140,59 @@ textarea.input {
   opacity: calc((var(--p) - 0.75) * 4);
   transform: translateY(calc((1 - var(--p)) * 6px));
 }
+/* Foto a sangre completa: cubre todo el ancho y pasa por detrás de la barra de estado. */
 .detail-hero {
   position: relative;
   z-index: 1;
-  height: calc(300px + var(--safe-top));
+  height: calc(min(62vh, 560px) + var(--safe-top));
   margin: calc(-1 * (var(--bar-h) + var(--safe-top))) -16px 0;
-  padding: calc(var(--bar-h) + var(--safe-top)) 16px 44px;
-  display: grid;
-  place-items: center;
-  background: radial-gradient(70% 60% at 50% 45%, var(--hero-1), var(--hero-2));
   overflow: hidden;
+  background: var(--surface-2);
 }
-.detail-himg {
+.detail-hero.empty {
+  height: calc(240px + var(--safe-top));
   display: grid;
   place-items: center;
-  transform-origin: 50% 40%;
-  transform: translateY(calc(var(--st) * 0.8px)) scale(calc(1 - 0.5 * var(--p)));
-  opacity: calc(1 - 0.75 * var(--p));
-  will-change: transform, opacity;
-  mix-blend-mode: multiply; /* funde el fondo blanco de la foto con el degradado */
+  padding-top: calc(var(--bar-h) + var(--safe-top));
+  background: radial-gradient(70% 60% at 50% 45%, var(--hero-1), var(--hero-2));
 }
-.detail-himg img {
-  display: block;
-  width: min(62vw, 220px);
-  height: min(62vw, 200px);
-  object-fit: contain;
+/* Velo arriba (para leer los botones sobre cualquier foto) y oscurecido que crece al colapsar. */
+.detail-hero::before,
+.detail-hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+.detail-hero::before {
+  background: linear-gradient(rgba(0, 0, 0, 0.28), transparent calc(var(--bar-h) + var(--safe-top) + 48px));
+}
+.detail-hero::after {
+  background: #000;
+  opacity: calc(0.35 * var(--p));
+}
+.detail-hero.empty::before,
+.detail-hero.empty::after {
+  display: none;
+}
+/* Al hacer scroll la foto sube más lento que la página (parallax) y se aleja un poco: la hoja la va tapando. */
+.detail-himg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform-origin: 50% 0;
+  transform: translateY(calc(var(--st) * 0.45px)) scale(calc(1.06 - 0.06 * var(--p) + var(--pull, 0) * 0.0025));
+  will-change: transform;
+  animation: photo-in 0.5s var(--ease) both;
+}
+@keyframes photo-in {
+  from {
+    opacity: 0;
+  }
 }
 .detail-noimg {
   display: grid;
@@ -1176,17 +1205,72 @@ textarea.input {
   width: 56px;
   height: 56px;
 }
-@media (prefers-color-scheme: dark) {
-  .detail-himg {
-    mix-blend-mode: normal;
-  }
-  .detail-himg img {
-    background: #fff;
-    border-radius: 24px;
-    padding: 14px;
-    width: min(56vw, 200px);
-    height: min(56vw, 200px);
-  }
+.photo-btn {
+  appearance: none;
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  position: absolute;
+  z-index: 2;
+  right: 16px;
+  bottom: 40px;
+  width: auto;
+  height: 36px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  opacity: calc(1 - 2 * var(--p));
+}
+.photo-picker {
+  position: absolute;
+  z-index: 2;
+  left: 12px;
+  right: 12px;
+  bottom: 40px;
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-radius: 20px;
+  background: var(--glass-2);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: inset 0 1px 0 var(--hi), var(--shadow-float);
+  animation: rise 0.32s var(--ease);
+}
+.photo-picker::-webkit-scrollbar {
+  display: none;
+}
+.photo-picker button {
+  appearance: none;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: 0 0 0 1px var(--border);
+  transition: transform 0.2s var(--ease);
+}
+.photo-picker button.on {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.photo-picker button:active {
+  transform: scale(0.95);
+}
+.photo-picker img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .detail-sheet {
   position: relative;
@@ -1288,6 +1372,7 @@ textarea.input {
   .detail-hero {
     margin: calc(-1 * var(--bar-h)) 0 0;
     border-radius: 24px;
+    height: min(56vh, 520px);
   }
   .detail-sheet {
     margin: -28px 0 0;
@@ -2453,7 +2538,7 @@ textarea.input {
     animation-duration: 0.01ms !important;
   }
   .detail-himg {
-    transform: none;
+    transform: translateY(calc(var(--st) * 0.45px));
   }
   .spinner {
     animation-duration: 1.2s !important;

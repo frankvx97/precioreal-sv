@@ -263,6 +263,13 @@ async function route(req: Request, ctx: Context): Promise<Response> {
           p.archived = b.archived;
         }
         if (typeof b.image === 'string') p.image = b.image;
+        // Header photo: one of the stores' photos (or null to go back to the default).
+        if (b.heroImage === null) delete p.heroImage;
+        else if (typeof b.heroImage === 'string') {
+          const known = new Set([p.image, ...p.listings.flatMap((l) => [l.image, ...(l.images ?? [])])]);
+          if (!known.has(b.heroImage)) return err('Esa imagen no es de ninguna tienda del producto');
+          p.heroImage = b.heroImage;
+        }
         if (b.schedule === null) delete p.schedule;
         else if (b.schedule !== undefined) {
           const sc = normalizeSchedule(b.schedule);

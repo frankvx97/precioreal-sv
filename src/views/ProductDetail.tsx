@@ -26,8 +26,11 @@ function useCollapsingHero() {
       const el = ref.current;
       if (!el) return;
       const y = Math.max(0, window.scrollY);
-      el.style.setProperty('--st', String(Math.min(y, 260)));
-      el.style.setProperty('--p', String(Math.min(1, y / 230).toFixed(3)));
+      const h = el.querySelector<HTMLElement>('.detail-hero')?.offsetHeight ?? 300;
+      el.style.setProperty('--st', String(Math.min(y, h)));
+      el.style.setProperty('--p', String(Math.min(1, y / (h * 0.75)).toFixed(3)));
+      // iOS rubber band at the top: the photo stretches a little instead of leaving a gap.
+      el.style.setProperty('--pull', String(Math.max(0, -window.scrollY)));
     };
     const onScroll = () => {
       if (!frame) frame = requestAnimationFrame(update);
@@ -130,17 +133,19 @@ export function ProductDetail({ id }: { id: string }) {
         )}
       </header>
 
-      <div className="detail-hero">
-        <div className="detail-himg">
-          {p.image ? (
-            <img src={p.image} alt={p.name} decoding="async" referrerPolicy="no-referrer" />
-          ) : (
-            <span className="detail-noimg" aria-hidden>
-              {Icon.box}
-            </span>
-          )}
-        </div>
-      </div>
+      <HeroPhoto
+        product={p}
+        onPick={async (heroImage) => {
+          const prev = p;
+          setData({ ...data, product: { ...p, heroImage: heroImage ?? undefined } });
+          try {
+            setData({ ...data, product: await api.updateProduct(id, { heroImage }) });
+          } catch (e) {
+            setData({ ...data, product: prev });
+            toast((e as Error).message, 'err');
+          }
+        }}
+      />
 
       <div className="detail-sheet">
         <i className="grabber" aria-hidden />
@@ -516,6 +521,73 @@ function Stat({ label, value, sub }: { label: string; value: string; sub?: strin
       </dt>
       <dd>{value}</dd>
     </div>
+  );
+}
+
+/** Every distinct photo the stores list for this product, the list thumbnail first. */
+function productPhotos(p: Detail['product']): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const u of [p.image, ...p.listings.flatMap((l) => l.images ?? [l.image])]) {
+    if (!u) continue;
+    const key = u.replace(/[?#].*$/, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(u);
+  }
+  return out;
+}
+
+/**
+ * Full-bleed photo at the top of the product page. When the stores list more than one photo, a button opens a
+ * strip to pick which one goes here (the list keeps the store's main photo).
+ */
+function HeroPhoto({ product: p, onPick }: { product: Detail['product']; onPick: (url: string | null) => Promise<void> }) {
+  const photos = productPhotos(p);
+  const current = p.heroImage ?? p.image;
+  const [failed, setFailed] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const src = current && current !== failed ? current : photos.find((u) => u !== failed);
+  return (
+    <>
+      <div className={`detail-hero${src ? '' : ' empty'}`}>
+        {src ? (
+          <img key={src} className="detail-himg" src={src} alt={p.name} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(src)} />
+        ) : (
+          <span className="detail-noimg" aria-hidden>
+            {Icon.box}
+          </span>
+        )}
+        {photos.length > 1 && !open && (
+          <button type="button" className="photo-btn glass-btn" aria-expanded={false} onClick={() => setOpen(true)}>
+            {Icon.photos}
+            <span>
+              {Math.max(1, photos.indexOf(src ?? '') + 1)}/{photos.length}
+            </span>
+            <span className="sr-only">: elegir la foto del encabezado</span>
+          </button>
+        )}
+        {open && (
+          <div className="photo-picker" role="group" aria-label="Elige la foto del encabezado" onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}>
+            {photos.map((u, i) => (
+              <button
+                key={u}
+                type="button"
+                className={u === src ? 'on' : ''}
+                aria-pressed={u === src}
+                autoFocus={u === src}
+                onClick={async () => {
+                  setOpen(false);
+                  if (u !== src) await onPick(u === p.image ? null : u);
+                }}
+              >
+                <img src={u} alt={`Foto ${i + 1} de ${photos.length}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
   );
 }
 

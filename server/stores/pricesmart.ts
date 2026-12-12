@@ -46,12 +46,17 @@ export function parsePricesmartProduct(r: any): Extracted {
   const imgs = attr(raw, 'localized_images') as any[];
   const firstImg = imgs?.[0];
   const image = firstImg ? (firstImg['es-SV'] ?? Object.values(firstImg)[0]) : mv.images?.[0]?.url;
+  const all = (imgs ?? [])
+    .map((i: any) => (typeof i === 'string' ? i : (i?.['es-SV'] ?? Object.values(i ?? {})[0])))
+    .concat((mv.images ?? []).map((i: any) => i?.url))
+    .filter((u: unknown): u is string => typeof u === 'string');
   return {
     title: cur.name,
     price,
     regularPrice: saving && saving > 0 && original && price && original > price ? original : null,
     inStock,
     image: typeof image === 'string' ? image : undefined,
+    images: all.length ? [...new Set(all)].slice(0, 12) : undefined,
     sku: mv.sku,
     currency: 'USD',
     via: 'pricesmart-api',

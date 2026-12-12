@@ -35,6 +35,7 @@ export function newListing(url: string, r: ScrapeResult): Listing {
     storeName: r.storeName,
     title: r.title,
     image: r.image,
+    images: r.images,
     sku: r.sku,
     currentPrice: r.ok ? (r.price ?? null) : null,
     regularPrice: r.ok ? (r.regularPrice ?? null) : null,
@@ -97,6 +98,7 @@ function applyResult(l: Listing, r: ScrapeResult) {
     l.inStock = r.inStock ?? (r.price != null ? true : null);
     if (r.title) l.title = r.title;
     if (r.image) l.image = r.image;
+    if (r.images?.length) l.images = r.images;
     if (r.sku) l.sku = r.sku;
     if (r.signals) l.signals = mergeSignals(l.signals, r.signals);
     l.lastSuccessAt = now;

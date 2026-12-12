@@ -36,6 +36,8 @@ export interface Listing {
   storeName: string;
   title?: string;
   image?: string;
+  /** Every product photo the store page lists (first = `image`). Lets the person pick the detail photo. */
+  images?: string[];
   sku?: string;
   currentPrice: number | null;
   regularPrice: number | null;
@@ -205,7 +207,10 @@ export interface CheckReport {
 export interface Product {
   id: string;
   name: string;
+  /** Thumbnail for lists (usually the store's packshot) */
   image?: string;
+  /** Photo for the product page header, chosen by the person among the stores' photos. Missing = `image`. */
+  heroImage?: string;
   notes?: string;
   listings: Listing[];
   alerts: Alert[];
@@ -251,6 +256,7 @@ export interface ScrapeResult {
   regularPrice?: number | null;
   inStock?: boolean | null;
   image?: string;
+  images?: string[];
   sku?: string;
   currency?: string;
   /** Which strategy produced the data, for debugging */
