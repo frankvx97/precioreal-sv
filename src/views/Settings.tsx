@@ -168,7 +168,7 @@ export function Settings({ email, onLogout }: { email?: string; onLogout: () => 
                   Desactivar en este dispositivo
                 </button>
               ) : (
-                <button className="btn btn-primary" disabled={busy === 'push'} onClick={() => run('push', async () => { await enablePush(); setPushOn(true); toast('¡Push activado!'); })}>
+                <button className="btn btn-primary" disabled={busy === 'push'} onClick={() => run('push', async () => { await enablePush(); setPushOn(true); toast('Push activado en este dispositivo'); })}>
                   {busy === 'push' ? <Spinner /> : 'Activar en este dispositivo'}
                 </button>
               )}

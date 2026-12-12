@@ -124,9 +124,11 @@ export function AddProduct({ initialUrl, intoProductId }: { initialUrl?: string 
   return (
     <div className="page narrow">
       <header className="page-head">
-        <button className="icon-btn" onClick={() => (history.length > 1 ? history.back() : navigate('/'))} aria-label="Volver">
-          {Icon.back}
-        </button>
+        {intoProductId && (
+          <button className="icon-btn" onClick={() => (history.state?.i > 0 ? history.back() : navigate(`/p/${intoProductId}`))} aria-label="Volver">
+            {Icon.back}
+          </button>
+        )}
         <h1>{intoProduct ? 'Agregar otra tienda' : 'Agregar producto'}</h1>
       </header>
       {intoProduct && <p className="sub">Para comparar «{intoProduct.name}» en otra tienda.</p>}

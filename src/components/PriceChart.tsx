@@ -3,6 +3,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import type { DailyPoint } from '../../shared/analysis';
 import type { Listing, PricePoint } from '../../shared/types';
 import { fmtDay, money } from '../util';
+import { Segmented } from './bits';
 
 const RANGES = [
   { key: '1m', label: '1M', days: 31 },
@@ -12,7 +13,7 @@ const RANGES = [
   { key: 'all', label: 'Todo', days: Infinity },
 ] as const;
 
-export const STORE_COLORS = ['#2563eb', '#e11d48', '#059669', '#d97706', '#7c3aed', '#0891b2', '#db2777'];
+export const STORE_COLORS = ['#6366f1', '#e11d48', '#d97706', '#8b5cf6', '#0284c7', '#db2777', '#65a30d'];
 
 interface Props {
   series: DailyPoint[];
@@ -53,13 +54,7 @@ export function PriceChart({ series, perListing, listings, histories, median90, 
 
   return (
     <div className="chart">
-      <div className="seg" role="tablist" aria-label="Rango del gráfico">
-        {RANGES.map((r) => (
-          <button key={r.key} role="tab" aria-selected={range === r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
-            {r.label}
-          </button>
-        ))}
-      </div>
+      <Segmented options={RANGES} value={range} onChange={setRange} label="Periodo del gráfico" />
       <div className="chart-box">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
@@ -106,13 +101,13 @@ export function PriceChart({ series, perListing, listings, histories, median90, 
               <ReferenceLine y={median90} stroke="var(--muted)" strokeDasharray="4 4" label={{ value: 'típico 90d', position: 'insideTopLeft', fill: 'var(--muted)', fontSize: 10 }} />
             )}
             {claimedRegular != null && (
-              <ReferenceLine y={claimedRegular} stroke="var(--bad)" strokeDasharray="2 4" label={{ value: '"antes" según tienda', position: 'insideTopRight', fill: 'var(--bad)', fontSize: 10 }} />
+              <ReferenceLine y={claimedRegular} stroke="var(--bad)" strokeDasharray="2 4" label={{ value: '«antes» según tienda', position: 'insideTopRight', fill: 'var(--bad)', fontSize: 10 }} />
             )}
             {multi &&
               listings.map((l, i) => (
                 <Line key={l.id} dataKey={l.id} type="stepAfter" stroke={STORE_COLORS[i % STORE_COLORS.length]} strokeOpacity={0.45} strokeWidth={1.5} dot={false} connectNulls={false} isAnimationActive={false} />
               ))}
-            <Line dataKey="best" type="stepAfter" stroke="var(--accent)" strokeWidth={2.5} dot={false} connectNulls={false} isAnimationActive={false} />
+            <Line dataKey="best" type="stepAfter" stroke="var(--accent)" strokeWidth={2} dot={false} connectNulls={false} isAnimationActive={false} />
           </LineChart>
         </ResponsiveContainer>
       </div>

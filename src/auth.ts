@@ -13,7 +13,7 @@ import {
 } from '@netlify/identity';
 import { useEffect, useState } from 'react';
 import { disablePush } from './push';
-import { navigate, toast } from './util';
+import { clearCache, navigate, toast } from './util';
 
 export type { User };
 
@@ -50,14 +50,14 @@ async function handleEmailLink(): Promise<void> {
     } else if (r?.type === 'recovery') {
       navigate('/nueva-contrasena', { replace: true });
     } else if (r?.type === 'confirmation') {
-      toast('¡Correo confirmado!');
+      toast('Correo confirmado');
       navigate('/', { replace: true });
     } else if (r?.type === 'email_change') {
       toast('Tu correo quedó actualizado');
       navigate('/ajustes', { replace: true });
     }
   } catch (e) {
-    history.replaceState(null, '', location.pathname + location.search);
+    history.replaceState(history.state, '', location.pathname + location.search);
     toast(authMessage(e), 'err');
   }
 }
@@ -96,6 +96,7 @@ export async function signOut(): Promise<void> {
   // Stop this device from receiving the previous person's alerts.
   await disablePush().catch(() => {});
   await logout().catch(() => {});
+  clearCache();
   navigate('/', { replace: true });
 }
 

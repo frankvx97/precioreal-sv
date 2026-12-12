@@ -1,4 +1,5 @@
-import { Sparkline, Toasts, VerdictChip } from '../components/bits';
+import type { ReactNode } from 'react';
+import { Icon, Sparkline, Toasts, VerdictChip } from '../components/bits';
 import { navigate } from '../util';
 
 const go = (to: string) => (e: React.MouseEvent) => {
@@ -8,34 +9,34 @@ const go = (to: string) => (e: React.MouseEvent) => {
 
 const STORES = ['Siman', 'Walmart', 'La Curacao', 'Tropigas', 'Omnisport', 'PriceSmart', 'Prado', 'Office Depot'];
 
-const FEATURES: { icon: string; title: string; body: string }[] = [
+const FEATURES: { icon: ReactNode; title: string; body: string }[] = [
   {
-    icon: '📈',
+    icon: Icon.chart,
     title: 'Historial de cada precio',
     body: 'Guarda el producto una vez y PrecioReal lo revisa solo. Además trae precios pasados desde Internet Archive, para que no empieces de cero.',
   },
   {
-    icon: '🕵️',
+    icon: Icon.tag,
     title: 'Detecta ofertas falsas',
-    body: 'Compara el precio con su mediana de 90 días y su mínimo histórico. Te avisa si el precio "antes" nunca existió o si lo subieron justo antes de la rebaja.',
+    body: 'Compara el precio con su mediana de 90 días y su mínimo histórico. Te avisa si el precio «antes» nunca existió o si lo subieron justo antes de la rebaja.',
   },
   {
-    icon: '🔔',
+    icon: Icon.bell,
     title: 'Alertas por WhatsApp y push',
     body: 'Cuando baja cierto monto o porcentaje, llega a tu precio objetivo, marca un nuevo mínimo o vuelve a haber existencias.',
   },
   {
-    icon: '🏬',
+    icon: Icon.store,
     title: 'Compara tiendas',
     body: 'Busca el mismo modelo en otras tiendas de El Salvador y te muestra la referencia de precio en tiendas de EE. UU.',
   },
   {
-    icon: '📱',
+    icon: Icon.phone,
     title: 'En tu teléfono',
     body: 'Instálala como app. En Android, comparte el enlace desde la tienda directo a PrecioReal.',
   },
   {
-    icon: '🔒',
+    icon: Icon.lock,
     title: 'Tu lista es tuya',
     body: 'Cada cuenta tiene sus propios productos, alertas y ajustes. Nadie más los ve. Las cuentas son solo por invitación.',
   },
@@ -57,9 +58,9 @@ export function Landing() {
         </a>
       </header>
 
-      <section className="hero">
+      <section className="landing-hero">
         <div className="hero-copy">
-          <p className="eyebrow">Rastreador de precios para El Salvador</p>
+          <p className="kicker">Rastreador de precios para El Salvador</p>
           <h1>¿Es oferta de verdad o solo lo parece?</h1>
           <p className="lead">
             Guarda productos de las tiendas en línea de El Salvador, mira cómo ha cambiado su precio y recibe un aviso cuando baje de verdad.
@@ -89,7 +90,7 @@ export function Landing() {
           </div>
           <Sparkline values={SAMPLE} width={280} height={64} />
           <p className="hint">
-            El precio "antes" ($799) solo duró unas semanas. Hace dos meses costaba <b>$549</b>.
+            El precio «antes» ($799) solo duró unas semanas. Hace dos meses costaba <b>$549</b>.
           </p>
         </div>
       </section>

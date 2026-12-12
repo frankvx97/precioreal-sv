@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { MAX_EVERY, SCHEDULE_PRESETS, UNIT_LABEL, describeSchedule, hasPriceChange, nextCheckAt, presetKey } from '../../shared/schedule';
 import type { CheckReport, CheckSchedule, ListingCheck, Product, ScheduleUnit } from '../../shared/types';
 import { ago, money } from '../util';
+import { Icon } from './bits';
 
 const tz = 'America/El_Salvador';
 export const fmtWhen = (iso: string | Date) =>
@@ -51,12 +52,15 @@ export function CheckResultCard({ report, onClose }: { report: CheckReport; onCl
     <section className={`card check-result tone-${s.tone}`} aria-live="polite">
       <div className="section-head">
         <div>
-          <span className="eyebrow">Resultado de la revisión · {ago(report.at)}</span>
-          <h2>{s.text}</h2>
+          <h2 className="check-title">
+            <i className="chip-dot" aria-hidden />
+            {s.text}
+          </h2>
+          <p className="sub">Revisado {ago(report.at)}</p>
         </div>
         {onClose && (
           <button className="icon-btn sm" onClick={onClose} aria-label="Cerrar">
-            ×
+            {Icon.close}
           </button>
         )}
       </div>
