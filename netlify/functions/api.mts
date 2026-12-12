@@ -1,11 +1,12 @@
 import type { Config, Context } from '@netlify/functions';
 import { assess, dailyBest, dailySeries, dayKey, pickBestListing } from '../../shared/analysis';
 import type { Alert, AlertType, PricePoint, Product, Settings } from '../../shared/types';
-import { clearCookie, isAuthed, passwordMatches, sessionCookie, workerToken } from '../../server/auth';
+import { currentUser, sameOrigin, workerToken } from '../../server/auth';
 import {
   deleteProduct,
-  db,
+  forUser,
   getChecks,
+  getCronLast,
   getHistories,
   getHistory,
   getNotifications,
@@ -19,7 +20,10 @@ import {
   saveProduct,
   savePushSubs,
   saveSettings,
+  touchProfile,
+  type UserDB,
 } from '../../server/db';
+import { isExempt, limits } from '../../server/limits';
 import { normalizeSchedule } from '../../shared/schedule';
 import { appUrl, getVapid, sendPush, sendWhatsApp } from '../../server/notify';
 import { STORES, normalizeUrl, scrapeUrl } from '../../server/stores';
@@ -67,14 +71,17 @@ function buildAlert(input: any, currentBest: number | null): Alert {
  * The job record is created first so the UI can show progress immediately. Pending backfills are also
  * picked up by the daily cron if the background function fails.
  */
-async function kickDiscovery(productId: string, steps: DiscoveryStep[], ctx: Context) {
-  await queueJob(productId, steps);
+/** The background worker of this same deploy (a preview calls its own worker, not production's). */
+const workerUrl = (req: Request) => new URL('/.netlify/functions/worker-background', req.url).toString();
+
+async function kickDiscovery(req: Request, u: UserDB, productId: string, steps: DiscoveryStep[], ctx: Context) {
+  await queueJob(u, productId, steps);
   try {
-    const url = appUrl('/.netlify/functions/worker-background');
+    const url = workerUrl(req);
     const p = fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-worker-token': await workerToken() },
-      body: JSON.stringify({ task: 'discover', productId, steps }),
+      body: JSON.stringify({ task: 'discover', userId: u.userId, productId, steps }),
     }).catch(() => {});
     ctx.waitUntil?.(p);
     await Promise.race([p, new Promise((r) => setTimeout(r, 1500))]);
@@ -83,8 +90,8 @@ async function kickDiscovery(productId: string, steps: DiscoveryStep[], ctx: Con
   }
 }
 
-async function productDetail(p: Product) {
-  const histories = await getHistories(p);
+async function productDetail(u: UserDB, p: Product) {
+  const histories = await getHistories(u, p);
   const series = dailyBest(histories);
   const best = pickBestListing(p.listings);
   const assessment = assess(series, best?.regularPrice ?? null);
@@ -92,7 +99,7 @@ async function productDetail(p: Product) {
   const to = series[series.length - 1]?.day;
   const perListing: Record<string, (number | null)[]> = {};
   if (from && to) for (const l of p.listings) perListing[l.id] = dailySeries(histories[l.id] ?? [], from, to);
-  const [job, scan, checks, settings] = await Promise.all([getJob(p.id), getScan(p.id), getChecks(p.id), getSettings()]);
+  const [job, scan, checks, settings] = await Promise.all([getJob(u, p.id), getScan(u, p.id), getChecks(u, p.id), getSettings(u)]);
   return {
     product: p,
     histories,
@@ -125,91 +132,110 @@ async function route(req: Request, ctx: Context): Promise<Response> {
   const seg = path.split('/').filter(Boolean);
 
   // ---- public ----
-  if (path === '/login' && m === 'POST') {
-    const { password } = await body(req);
-    if (!passwordMatches(String(password ?? ''))) {
-      await new Promise((r) => setTimeout(r, 600));
-      return err('Contraseña incorrecta', 401);
-    }
-    return json({ ok: true }, 200, { 'set-cookie': await sessionCookie() });
-  }
-  if (path === '/logout' && m === 'POST') return json({ ok: true }, 200, { 'set-cookie': clearCookie() });
-  if (path === '/session') return json({ authed: await isAuthed(req), passwordRequired: !!process.env.APP_PASSWORD });
   if (path === '/health') return json({ ok: true, time: new Date().toISOString() });
 
-  if (!(await isAuthed(req))) return err('No autorizado', 401);
+  // ---- everything else: the person comes from their Identity token, and only their data is reachable ----
+  if (m !== 'GET' && m !== 'HEAD' && !sameOrigin(req)) return err('Origen no permitido', 403);
+  const user = await currentUser();
+  if (!user) return err('No autorizado', 401);
+  const u = forUser(user.id);
+  const lim = limits();
+  const exempt = isExempt(user.email);
+
+  if (path === '/me') {
+    const [profile, products] = await Promise.all([touchProfile(u, user.email), listProducts(u)]);
+    return json({
+      id: user.id,
+      email: user.email ?? null,
+      since: profile.firstSeenAt,
+      limits: { ...lim, exempt },
+      usage: { activeProducts: products.filter((p) => !p.archived).length },
+    });
+  }
 
   // ---- stores ----
   if (path === '/stores') return json(STORES);
   if (path === '/status') {
-    return json({ cronLast: await db().meta.get('cron-last'), cronLock: await db().meta.get('cron-lock'), now: new Date().toISOString() });
+    return json({ cronLast: await getCronLast(u), now: new Date().toISOString() });
   }
 
   // ---- preview a URL without saving ----
   if (path === '/preview' && m === 'POST') {
     const { url: raw } = await body(req);
-    const u = normalizeUrl(String(raw ?? ''));
-    if (!u) return err('No encontré un enlace válido');
-    const r = await scrapeUrl(u);
-    const products = await listProducts();
-    const existing = products.find((p) => p.listings.some((l) => normalizeUrl(l.url) === u));
-    return json({ ...r, url: u, existingProductId: existing?.id ?? null });
+    const url = normalizeUrl(String(raw ?? ''));
+    if (!url) return err('No encontré un enlace válido');
+    const r = await scrapeUrl(url);
+    const products = await listProducts(u);
+    const existing = products.find((p) => p.listings.some((l) => normalizeUrl(l.url) === url));
+    return json({ ...r, url, existingProductId: existing?.id ?? null });
   }
 
   // ---- products ----
   if (path === '/products' && m === 'GET') {
-    const all = await listProducts();
+    const all = await listProducts(u);
     return json(all);
   }
   if (path === '/products' && m === 'POST') {
     const b = await body(req);
-    const u = b.url ? normalizeUrl(String(b.url)) : null;
-    if (b.url && !u) return err('Enlace inválido');
+    const url = b.url ? normalizeUrl(String(b.url)) : null;
+    if (b.url && !url) return err('Enlace inválido');
     const now = new Date().toISOString();
     let p: Product;
     if (b.productId) {
-      const existing = await getProduct(String(b.productId));
+      const existing = await getProduct(u, String(b.productId));
       if (!existing) return err('Producto no encontrado', 404);
       p = existing;
     } else {
+      if (!exempt) {
+        const active = (await listProducts(u)).filter((x) => !x.archived).length;
+        if (active >= lim.maxProducts)
+          return err(`Llegaste al máximo de ${lim.maxProducts} productos activos. Archiva o borra uno para agregar otro.`, 409);
+      }
       p = { id: newId(), name: '', listings: [], alerts: [], createdAt: now, updatedAt: now };
     }
-    if (u) {
-      if (p.listings.some((l) => normalizeUrl(l.url) === u)) return err('Ese enlace ya está en este producto');
+    if (url) {
+      if (p.listings.some((l) => normalizeUrl(l.url) === url)) return err('Ese enlace ya está en este producto');
+      if (!exempt && p.listings.length >= lim.maxListings) return err(`Un producto puede tener hasta ${lim.maxListings} tiendas.`, 409);
       // Reuse a fresh preview result if the client sends it, otherwise scrape now.
-      const r = b.preview?.ok && b.preview.url === u ? b.preview : await scrapeUrl(u);
-      const l = newListing(u, r);
+      const r = b.preview?.ok && b.preview.url === url ? b.preview : await scrapeUrl(url);
+      const l = newListing(url, r);
       if (b.manualPrice != null && !r.ok) {
         l.currentPrice = Number(b.manualPrice);
         l.inStock = true;
       }
       p.listings.push(l);
       const pt = pointFromResult(r) ?? (b.manualPrice != null ? { t: now, p: Number(b.manualPrice), src: 'manual' as const } : null);
-      if (pt) await saveHistory(l.id, appendPoint(await getHistory(l.id), pt));
+      if (pt) await saveHistory(u, l.id, appendPoint(await getHistory(u, l.id), pt));
       if (b.backfill === false) l.backfill = { status: 'skipped' };
     }
     if (!p.name) p.name = String(b.name || p.listings[0]?.title || 'Producto sin nombre').slice(0, 200);
     if (!p.image) p.image = p.listings.find((l) => l.image)?.image;
-    await recomputeSummary(p);
+    await recomputeSummary(u, p);
     if (Array.isArray(b.alerts)) for (const a of b.alerts) p.alerts.push(buildAlert(a, p.summary?.bestPrice ?? null));
-    await saveProduct(p);
+    await saveProduct(u, p);
     // If a discovery run is already going, leave it alone: the new store's history stays "pending" and the
     // daily cron imports it.
-    if (u && !jobIsLive(await getJob(p.id))) await kickDiscovery(p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
+    if (url && !jobIsLive(await getJob(u, p.id))) await kickDiscovery(req, u, p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
     return json(p, 201);
   }
 
   if (seg[0] === 'products' && seg[1]) {
-    const p = await getProduct(seg[1]);
+    const p = await getProduct(u, seg[1]);
     if (!p) return err('Producto no encontrado', 404);
 
     if (seg.length === 2) {
-      if (m === 'GET') return json(await productDetail(p));
+      if (m === 'GET') return json(await productDetail(u, p));
       if (m === 'PATCH') {
         const b = await body(req);
         if (typeof b.name === 'string' && b.name.trim()) p.name = b.name.trim().slice(0, 200);
         if (typeof b.notes === 'string') p.notes = b.notes.slice(0, 2000);
-        if (typeof b.archived === 'boolean') p.archived = b.archived;
+        if (typeof b.archived === 'boolean') {
+          if (p.archived && !b.archived && !exempt) {
+            const active = (await listProducts(u)).filter((x) => !x.archived).length;
+            if (active >= lim.maxProducts) return err(`Ya tienes ${lim.maxProducts} productos activos. Archiva otro primero.`, 409);
+          }
+          p.archived = b.archived;
+        }
         if (typeof b.image === 'string') p.image = b.image;
         if (b.schedule === null) delete p.schedule;
         else if (b.schedule !== undefined) {
@@ -217,12 +243,12 @@ async function route(req: Request, ctx: Context): Promise<Response> {
           if (!sc) return err('Frecuencia inválida');
           p.schedule = sc;
         }
-        await saveProduct(p);
+        await saveProduct(u, p);
         return json(p);
       }
       if (m === 'DELETE') {
-        await deleteProduct(p);
-        await deleteJobData(p.id);
+        await deleteProduct(u, p);
+        await deleteJobData(u, p.id);
         return json({ ok: true });
       }
     }
@@ -232,35 +258,35 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       const b = await body(req).catch(() => ({}) as any);
       const ids = Array.isArray(b?.listingIds) ? p.listings.filter((l) => b.listingIds.includes(l.id)).map((l) => l.id) : undefined;
       if (ids && !ids.length) return err('Tienda no encontrada', 404);
-      await checkProduct(p, { listingIds: ids, trigger: 'manual' });
-      return json(await productDetail(p));
+      await checkProduct(u, p, { listingIds: ids, trigger: 'manual' });
+      return json(await productDetail(u, p));
     }
     if (seg[2] === 'backfill' && m === 'POST') {
-      if (jobIsLive(await getJob(p.id))) return err('Ya hay una búsqueda en curso');
+      if (jobIsLive(await getJob(u, p.id))) return err('Ya hay una búsqueda en curso');
       for (const l of p.listings) l.backfill = { status: 'pending' };
-      await saveProduct(p);
-      await kickDiscovery(p.id, ['archive'], ctx);
-      return json(await productDetail(p));
+      await saveProduct(u, p);
+      await kickDiscovery(req, u, p.id, ['archive'], ctx);
+      return json(await productDetail(u, p));
     }
     if (seg[2] === 'discover' && m === 'POST') {
-      if (jobIsLive(await getJob(p.id))) return err('Ya hay una búsqueda en curso');
+      if (jobIsLive(await getJob(u, p.id))) return err('Ya hay una búsqueda en curso');
       const b = await body(req);
       const steps = (Array.isArray(b.steps) ? b.steps : ALL_STEPS).filter((s: string) => ALL_STEPS.includes(s as DiscoveryStep));
       if (!steps.length) return err('Nada que buscar');
       if (steps.includes('archive')) {
         for (const l of p.listings) l.backfill = { status: 'pending' };
-        await saveProduct(p);
+        await saveProduct(u, p);
       }
-      await kickDiscovery(p.id, steps, ctx);
-      return json(await productDetail(p));
+      await kickDiscovery(req, u, p.id, steps, ctx);
+      return json(await productDetail(u, p));
     }
     if (seg[2] === 'job' && m === 'GET') {
-      return json({ job: publicJob(await getJob(p.id)) });
+      return json({ job: publicJob(await getJob(u, p.id)) });
     }
     if (seg[2] === 'backfill-now' && m === 'POST') {
       // Synchronous slice of backfill work (used when background functions are unavailable).
-      await backfillProduct(p.id, Date.now() + 20_000);
-      return json(await productDetail((await getProduct(p.id))!));
+      await backfillProduct(u, p.id, Date.now() + 20_000);
+      return json(await productDetail(u, (await getProduct(u, p.id))!));
     }
 
     if (seg[2] === 'listings' && seg[3]) {
@@ -268,9 +294,9 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       if (!l) return err('Tienda no encontrada', 404);
       if (m === 'DELETE' && seg.length === 4) {
         p.listings = p.listings.filter((x) => x.id !== l.id);
-        await db().history.del(l.id);
-        await recomputeSummary(p);
-        await saveProduct(p);
+        await u.history.del(l.id);
+        await recomputeSummary(u, p);
+        await saveProduct(u, p);
         return json(p);
       }
       if (seg[4] === 'points' && m === 'POST') {
@@ -279,24 +305,24 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         const price = Number(b.price);
         if (!(price > 0)) return err('Precio inválido');
         const t = b.date ? new Date(b.date + 'T18:00:00Z').toISOString() : new Date().toISOString();
-        const h = await getHistory(l.id);
+        const h = await getHistory(u, l.id);
         h.push({ t, p: price, r: b.regular ? Number(b.regular) : null, s: true, src: 'manual' });
-        await saveHistory(l.id, h);
+        await saveHistory(u, l.id, h);
         if (!b.date || dayKey(t) === dayKey(new Date())) {
           l.currentPrice = price;
           l.inStock = true;
         }
-        await recomputeSummary(p);
-        await saveProduct(p);
-        return json(await productDetail(p));
+        await recomputeSummary(u, p);
+        await saveProduct(u, p);
+        return json(await productDetail(u, p));
       }
       if (seg[4] === 'points' && m === 'DELETE') {
         const b = await body(req);
-        const h = (await getHistory(l.id)).filter((x: PricePoint) => x.t !== b.t);
-        await saveHistory(l.id, h);
-        await recomputeSummary(p);
-        await saveProduct(p);
-        return json(await productDetail(p));
+        const h = (await getHistory(u, l.id)).filter((x: PricePoint) => x.t !== b.t);
+        await saveHistory(u, l.id, h);
+        await recomputeSummary(u, p);
+        await saveProduct(u, p);
+        return json(await productDetail(u, p));
       }
     }
 
@@ -304,7 +330,7 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       if (seg.length === 3 && m === 'POST') {
         const a = buildAlert(await body(req), p.summary?.bestPrice ?? null);
         p.alerts.push(a);
-        await saveProduct(p);
+        await saveProduct(u, p);
         return json(p, 201);
       }
       const a = p.alerts.find((x) => x.id === seg[3]);
@@ -314,39 +340,39 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         if (typeof b.enabled === 'boolean') a.enabled = b.enabled;
         if (b.value != null && Number(b.value) > 0) a.value = Number(b.value);
         if (b.resetBase) a.basePrice = p.summary?.bestPrice ?? a.basePrice;
-        await saveProduct(p);
+        await saveProduct(u, p);
         return json(p);
       }
       if (m === 'DELETE') {
         p.alerts = p.alerts.filter((x) => x.id !== a.id);
-        await saveProduct(p);
+        await saveProduct(u, p);
         return json(p);
       }
     }
   }
 
   // ---- notifications ----
-  if (path === '/notifications' && m === 'GET') return json(await getNotifications());
+  if (path === '/notifications' && m === 'GET') return json(await getNotifications(u));
   if (path === '/notifications/read' && m === 'POST') {
     const { ids } = await body<{ ids?: string[] }>(req);
-    const all = await getNotifications();
+    const all = await getNotifications(u);
     for (const n of all) if (!ids || ids.includes(n.id)) n.read = true;
-    await saveNotifications(all);
+    await saveNotifications(u, all);
     return json({ ok: true });
   }
   if (path === '/notifications' && m === 'DELETE') {
-    await saveNotifications([]);
+    await saveNotifications(u, []);
     return json({ ok: true });
   }
 
   // ---- settings ----
   if (path === '/settings' && m === 'GET') {
-    const s = await getSettings();
+    const s = await getSettings(u);
     return json({ ...s, callmebotApiKey: s.callmebotApiKey ? '••••' + s.callmebotApiKey.slice(-3) : '', hasApiKey: !!s.callmebotApiKey });
   }
   if (path === '/settings' && m === 'PUT') {
     const b = await body<Partial<Settings>>(req);
-    const s = await getSettings();
+    const s = await getSettings(u);
     if (typeof b.whatsappEnabled === 'boolean') s.whatsappEnabled = b.whatsappEnabled;
     if (typeof b.whatsappPhone === 'string') s.whatsappPhone = b.whatsappPhone.trim();
     if (typeof b.callmebotApiKey === 'string' && !b.callmebotApiKey.startsWith('••••')) s.callmebotApiKey = b.callmebotApiKey.trim();
@@ -357,15 +383,15 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       if (!sc) return err('Frecuencia inválida');
       s.defaultSchedule = sc;
     }
-    await saveSettings(s);
+    await saveSettings(u, s);
     return json({ ok: true });
   }
   if (path === '/test/whatsapp' && m === 'POST') {
-    const r = await sendWhatsApp(await getSettings(), '✅ Prueba de PrecioSV: las alertas de WhatsApp funcionan.\n' + appUrl());
+    const r = await sendWhatsApp(await getSettings(u), '✅ Prueba de PrecioSV: las alertas de WhatsApp funcionan.\n' + appUrl());
     return json(r, r.ok ? 200 : 502);
   }
   if (path === '/test/push' && m === 'POST') {
-    const r = await sendPush('✅ Prueba de PrecioSV', 'Las notificaciones push funcionan.', '/notificaciones');
+    const r = await sendPush(u, '✅ Prueba de PrecioSV', 'Las notificaciones push funcionan.', '/notificaciones');
     return json(r);
   }
 
@@ -374,31 +400,40 @@ async function route(req: Request, ctx: Context): Promise<Response> {
   if (path === '/push/subscribe' && m === 'POST') {
     const sub = await body(req);
     if (!sub?.endpoint || !sub?.keys?.p256dh) return err('Suscripción inválida');
-    const subs = (await getPushSubs()).filter((s) => s.endpoint !== sub.endpoint);
+    const subs = (await getPushSubs(u)).filter((s) => s.endpoint !== sub.endpoint);
     subs.push({ endpoint: sub.endpoint, keys: sub.keys, createdAt: new Date().toISOString(), ua: req.headers.get('user-agent') ?? '' });
-    await savePushSubs(subs);
+    await savePushSubs(u, subs);
     return json({ ok: true, count: subs.length });
   }
   if (path === '/push/unsubscribe' && m === 'POST') {
     const { endpoint } = await body(req);
-    await savePushSubs((await getPushSubs()).filter((s) => s.endpoint !== endpoint));
+    await savePushSubs(u, (await getPushSubs(u)).filter((s) => s.endpoint !== endpoint));
     return json({ ok: true });
   }
 
   // ---- maintenance ----
   if (path === '/check-all' && m === 'POST') {
+    // Re-checks only this person's products. Rate-limited: each run is billed function time.
+    const last = await u.meta.get<{ at: string }>('check-all-last');
+    const waitMs = last ? Date.parse(last.at) + lim.checkAllCooldownMin * 60_000 - Date.now() : 0;
+    if (waitMs > 0 && !exempt) {
+      const mins = Math.ceil(waitMs / 60_000);
+      return err(`Ya pediste una revisión hace poco. Podrás volver a hacerlo en ${mins >= 90 ? `${Math.round(mins / 60)} h` : `${mins} min`}.`, 429);
+    }
     const token = await workerToken();
-    const r = await fetch(appUrl('/.netlify/functions/worker-background'), {
+    const r = await fetch(workerUrl(req), {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-worker-token': token },
-      body: JSON.stringify({ task: 'cron', force: true }),
+      body: JSON.stringify({ task: 'cron', userId: u.userId, force: true }),
     }).catch((e) => ({ status: 0, statusText: String(e) }) as Response);
-    return json({ ok: r.status === 202 || r.status === 200, status: r.status });
+    const ok = r.status === 202 || r.status === 200;
+    if (ok) await u.meta.set('check-all-last', { at: new Date().toISOString() });
+    return json({ ok, status: r.status });
   }
   if (path === '/export' && m === 'GET') {
-    const products = await listProducts();
+    const products = await listProducts(u);
     const histories: Record<string, PricePoint[]> = {};
-    for (const p of products) Object.assign(histories, await getHistories(p));
+    for (const p of products) Object.assign(histories, await getHistories(u, p));
     return json({ exportedAt: new Date().toISOString(), products, histories }, 200, {
       'content-disposition': `attachment; filename="preciosv-${dayKey(new Date())}.json"`,
     });

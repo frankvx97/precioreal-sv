@@ -2,7 +2,24 @@ import { evaluateAlerts } from '../shared/alerts';
 import { dayKey, pickBestListing, summarize } from '../shared/analysis';
 import { compareCheck, isScheduleDue } from '../shared/schedule';
 import type { CheckReport, CheckSchedule, Listing, ListingCheck, PricePoint, Product, ScrapeResult } from '../shared/types';
-import { addCheck, getHistories, getHistory, getProduct, getSettings, listProducts, newId, saveHistory, saveProduct, scheduleFor } from './db';
+import {
+  addCheck,
+  forUser,
+  getHistories,
+  getHistory,
+  getProduct,
+  getProfile,
+  getSettings,
+  listProducts,
+  listUserIds,
+  newId,
+  saveCronLast,
+  saveHistory,
+  saveProduct,
+  scheduleFor,
+  type UserDB,
+} from './db';
+import { limits } from './limits';
 import { notify, type OutgoingNotification } from './notify';
 import { adapterFor, scrapeUrl } from './stores';
 import { mergeSignals } from './signals';
@@ -75,6 +92,7 @@ const anyInStock = (ls: Listing[]) => ls.some((l) => l.currentPrice != null && l
  * whether the price stayed the same or changed.
  */
 export async function checkProduct(
+  u: UserDB,
   p: Product,
   opts: { listingIds?: string[]; silent?: boolean; trigger?: CheckReport['trigger'] } = {},
 ): Promise<Product> {
@@ -83,9 +101,9 @@ export async function checkProduct(
   const prevMin = p.summary?.minPrice ?? null;
   const wasInStock = anyInStock(p.listings);
   const notes: OutgoingNotification[] = [];
-  const settings = await getSettings();
+  const settings = await getSettings(u);
 
-  const histories = await getHistories(p);
+  const histories = await getHistories(u, p);
   const results: ListingCheck[] = [];
   await Promise.all(
     targets.map(async (l) => {
@@ -107,7 +125,7 @@ export async function checkProduct(
       const pt = pointFromResult(r);
       if (pt) {
         histories[l.id] = appendPoint(histories[l.id] ?? [], pt);
-        await saveHistory(l.id, histories[l.id]);
+        await saveHistory(u, l.id, histories[l.id]);
       } else if (l.consecutiveFailures === 3 && settings.notifyErrors) {
         notes.push({
           title: `No pudimos leer el precio en ${l.storeName}`,
@@ -136,17 +154,17 @@ export async function checkProduct(
   // Keep the listing order stable in the report.
   results.sort((a, b) => p.listings.findIndex((l) => l.id === a.listingId) - p.listings.findIndex((l) => l.id === b.listingId));
   p.lastCheck = { at: new Date().toISOString(), trigger: opts.trigger ?? 'auto', results };
-  await saveProduct(p);
-  await addCheck(p.id, p.lastCheck);
+  await saveProduct(u, p);
+  await addCheck(u, p.id, p.lastCheck);
   if (!opts.silent) {
     for (const t of triggered) notes.push({ title: t.title, body: t.body, productId: p.id, kind: 'alert' });
   }
-  await notify(notes);
+  await notify(u, notes);
   return p;
 }
 
-export async function recomputeSummary(p: Product): Promise<Product> {
-  p.summary = summarize(p.listings, await getHistories(p));
+export async function recomputeSummary(u: UserDB, p: Product): Promise<Product> {
+  p.summary = summarize(p.listings, await getHistories(u, p));
   return p;
 }
 
@@ -169,6 +187,7 @@ export interface BackfillProgress {
 }
 
 export async function backfillListing(
+  u: UserDB,
   p: Product,
   l: Listing,
   deadline: number,
@@ -198,7 +217,7 @@ export async function backfillListing(
     l.backfill = st;
     if (st.status !== 'running') return true;
   }
-  const history = await getHistory(l.id);
+  const history = await getHistory(u, l.id);
   const haveDays = new Set(history.map((h) => dayKey(h.t)));
   let changed = false;
   const total = (st.processed ?? 0) + st.queue!.length;
@@ -238,71 +257,120 @@ export async function backfillListing(
   }
   st.updatedAt = new Date().toISOString();
   l.backfill = st;
-  if (changed) await saveHistory(l.id, history);
+  if (changed) await saveHistory(u, l.id, history);
   return true;
 }
 
-export async function backfillProduct(productId: string, deadline: number, onProgress?: (x: BackfillProgress) => void): Promise<void> {
-  const p = await getProduct(productId);
+export async function backfillProduct(
+  u: UserDB,
+  productId: string,
+  deadline: number,
+  onProgress?: (x: BackfillProgress) => void,
+): Promise<void> {
+  const p = await getProduct(u, productId);
   if (!p) return;
   let touched = false;
   for (const l of p.listings) {
     if (Date.now() > deadline) break;
-    touched = (await backfillListing(p, l, deadline, onProgress)) || touched;
+    touched = (await backfillListing(u, p, l, deadline, onProgress)) || touched;
   }
   if (touched) {
     // Reload to avoid clobbering edits made while we were fetching snapshots.
-    const fresh = await getProduct(productId);
+    const fresh = await getProduct(u, productId);
     if (!fresh) return;
     for (const l of fresh.listings) {
       const mine = p.listings.find((x) => x.id === l.id);
       if (mine) l.backfill = mine.backfill;
     }
-    await recomputeSummary(fresh);
-    await saveProduct(fresh);
+    await recomputeSummary(u, fresh);
+    await saveProduct(u, fresh);
   }
 }
 
-/** Scheduled job: check listings that are due per their product's frequency, then use leftover time for history backfill. */
+export interface CronResult {
+  /** People whose products were looked at */
+  users: number;
+  /** People skipped because they haven't opened the app in a while */
+  paused: number;
+  checked: number;
+  backfilled: number;
+}
+
+/** Time of each cron run that may go to Internet Archive history (it waits between requests, and waiting is billed). */
+const backfillBudgetMs = () => (Number(process.env.CRON_BACKFILL_SECONDS) > 0 ? Number(process.env.CRON_BACKFILL_SECONDS) : 120) * 1000;
+
+/**
+ * Scheduled job, for every person (or only `userIds`): checks the listings that are due per each product's
+ * frequency and that person's default, then spends a bounded slice of time on pending history backfill.
+ * Each product is checked with its owner's data, settings and notification channels.
+ */
 export async function runCron(
   deadline: number,
-  log: (s: string) => void = console.log,
-  force = false,
-): Promise<{ checked: number; backfilled: number }> {
-  const products = (await listProducts()).filter((p) => !p.archived);
-  const settings = await getSettings();
+  opts: { log?: (s: string) => void; force?: boolean; userIds?: string[]; via?: string } = {},
+): Promise<CronResult> {
+  const { log = console.log, force = false, via = 'cron' } = opts;
+  const lim = limits();
+  const ids = opts.userIds ?? (await listUserIds());
+  const people: { u: UserDB; products: Product[]; due: { p: Product; ids: string[] }[] }[] = [];
+  let paused = 0;
+  for (const uid of ids) {
+    const u = forUser(uid);
+    // A run the person started themselves always goes; the automatic one skips people who stopped using the app.
+    if (!opts.userIds) {
+      const prof = await getProfile(u);
+      if (prof && Date.now() - Date.parse(prof.lastSeenAt) > lim.inactiveDays * 86400_000) {
+        paused++;
+        continue;
+      }
+    }
+    const products = (await listProducts(u)).filter((p) => !p.archived);
+    const settings = await getSettings(u);
+    // Oldest first so a short budget still rotates through everything.
+    const due = products
+      .map((p) => {
+        const sched = scheduleFor(p, settings);
+        return { p, ids: p.listings.filter((l) => force || isDue(l, sched)).map((l) => l.id) };
+      })
+      .filter((x) => x.ids.length)
+      .sort((a, b) => (a.p.summary?.computedAt ?? '').localeCompare(b.p.summary?.computedAt ?? ''));
+    people.push({ u, products, due });
+  }
+
+  // Interleave people so one long list can't starve everyone else when time runs short.
+  const queue: { u: UserDB; p: Product; ids: string[] }[] = [];
+  for (let i = 0; people.some((x) => i < x.due.length); i++) for (const x of people) if (i < x.due.length) queue.push({ u: x.u, ...x.due[i] });
+
+  const checkedBy = new Map<string, number>();
   let checked = 0;
-  // Oldest first so a short budget still rotates through everything.
-  const due = products
-    .map((p) => {
-      const sched = scheduleFor(p, settings);
-      return { p, ids: p.listings.filter((l) => force || isDue(l, sched)).map((l) => l.id) };
-    })
-    .filter((x) => x.ids.length)
-    .sort((a, b) => (a.p.summary?.computedAt ?? '').localeCompare(b.p.summary?.computedAt ?? ''));
-  const queue = [...due];
   const workers = Array.from({ length: 4 }, async () => {
     while (queue.length && Date.now() < deadline - 15_000) {
-      const { p, ids } = queue.shift()!;
+      const { u, p, ids } = queue.shift()!;
       try {
         // Re-read to pick up edits made since listProducts.
-        const fresh = (await getProduct(p.id)) ?? p;
-        await checkProduct(fresh, { listingIds: ids, trigger: 'auto' });
+        const fresh = (await getProduct(u, p.id)) ?? p;
+        await checkProduct(u, fresh, { listingIds: ids, trigger: 'auto' });
         checked++;
-        log(`checked ${p.name}`);
+        checkedBy.set(u.userId, (checkedBy.get(u.userId) ?? 0) + 1);
+        log(`checked ${u.userId.slice(0, 8)}…/${p.id}`);
       } catch (e) {
-        log(`check failed ${p.name}: ${(e as Error).message}`);
+        log(`check failed ${u.userId.slice(0, 8)}…/${p.id}: ${(e as Error).message}`);
       }
     }
   });
   await Promise.all(workers);
 
   let backfilled = 0;
-  for (const p of products) {
-    if (Date.now() > deadline - 10_000) break;
-    if (!p.listings.some((l) => ['pending', 'running'].includes(l.backfill?.status))) continue;
-    await backfillProduct(p.id, deadline - 5_000);
+  const backfillUntil = Math.min(deadline - 5_000, Date.now() + backfillBudgetMs());
+  const pending = people.flatMap((x) =>
+    x.products.filter((p) => p.listings.some((l) => ['pending', 'running'].includes(l.backfill?.status))).map((p) => ({ u: x.u, p })),
+  );
+  for (const { u, p } of pending) {
+    if (Date.now() > backfillUntil - 5_000) break;
+    await backfillProduct(u, p.id, backfillUntil);
     backfilled++;
   }
-  return { checked, backfilled };
+
+  const at = new Date().toISOString();
+  await Promise.all(people.map((x) => saveCronLast(x.u, { at, checked: checkedBy.get(x.u.userId) ?? 0, via }).catch(() => {})));
+  return { users: people.length, paused, checked, backfilled };
 }

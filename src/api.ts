@@ -1,4 +1,5 @@
 import type { Assessment, DailyPoint } from '../shared/analysis';
+import { freshToken } from './auth';
 import type { AppNotification, CheckReport, CheckSchedule, DiscoveryStep, MarketScan, PricePoint, Product, ProductJob, ScrapeResult, Settings, StoreInfo } from '../shared/types';
 
 export class ApiError extends Error {
@@ -12,6 +13,8 @@ export class ApiError extends Error {
 
 async function req<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const { json, ...rest } = init;
+  // The Identity token travels in the nf_jwt cookie; renew it first if it's about to expire.
+  await freshToken();
   const res = await fetch('/api' + path, {
     ...rest,
     headers: { ...(json !== undefined ? { 'content-type': 'application/json' } : {}), ...rest.headers },
@@ -24,7 +27,7 @@ async function req<T>(path: string, init: RequestInit & { json?: unknown } = {})
   } catch {
     /* empty */
   }
-  if (res.status === 401 && path !== '/login') window.dispatchEvent(new Event('pt:unauthorized'));
+  if (res.status === 401) window.dispatchEvent(new Event('pt:unauthorized'));
   if (!res.ok) throw new ApiError(data?.error ?? `Error ${res.status}`, res.status);
   return data as T;
 }
@@ -46,10 +49,16 @@ export interface ProductDetail {
 export type Preview = ScrapeResult & { existingProductId: string | null };
 export type SettingsView = Settings & { hasApiKey: boolean };
 
+export interface Me {
+  id: string;
+  email: string | null;
+  since: string;
+  limits: { maxProducts: number; maxListings: number; inactiveDays: number; checkAllCooldownMin: number; exempt: boolean };
+  usage: { activeProducts: number };
+}
+
 export const api = {
-  session: () => req<{ authed: boolean; passwordRequired: boolean }>('/session'),
-  login: (password: string) => req('/login', { method: 'POST', json: { password } }),
-  logout: () => req('/logout', { method: 'POST', json: {} }),
+  me: () => req<Me>('/me'),
   stores: () => req<StoreInfo[]>('/stores'),
   preview: (url: string) => req<Preview>('/preview', { method: 'POST', json: { url } }),
   products: () => req<Product[]>('/products'),
@@ -93,6 +102,6 @@ export const api = {
   pushKey: () => req<{ publicKey: string }>('/push/key'),
   subscribePush: (sub: PushSubscriptionJSON) => req('/push/subscribe', { method: 'POST', json: sub }),
   unsubscribePush: (endpoint: string) => req('/push/unsubscribe', { method: 'POST', json: { endpoint } }),
-  status: () => req<{ cronLast: { at: string; checked: number; backfilled: number; via: string } | null }>('/status'),
+  status: () => req<{ cronLast: { at: string; checked: number; via: string } | null }>('/status'),
   checkAll: () => req<{ ok: boolean; status: number }>('/check-all', { method: 'POST', json: {} }),
 };

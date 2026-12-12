@@ -1,0 +1,79 @@
+# CI on every pull request; on every merge to main, the same checks and then a production deploy to Netlify.
+#
+# Needs two repository secrets (Settings → Secrets and variables → Actions):
+#   NETLIFY_AUTH_TOKEN  personal access token (Netlify → User settings → Applications → New access token)
+#   NETLIFY_SITE_ID     the project's ID (Netlify → Project configuration → General → Project information)
+#
+# Each production deploy uses 15 Netlify credits (Free plan: 300/month), so pushes that only touch docs,
+# tests or local scripts don't deploy. Run it by hand from the Actions tab ("Run workflow") if you need to.
+name: CI y deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'tests/**'
+      - 'scripts/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Typecheck, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  deploy:
+    name: Deploy a producción
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: https://precioreal-sv.netlify.app
+    # Never two production deploys at once; a newer merge waits for the running one.
+    concurrency:
+      group: netlify-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy (netlify deploy --prod)
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+          COMMIT_TITLE: ${{ github.event.head_commit.message }}
+        run: |
+          if [ -z "$NETLIFY_AUTH_TOKEN" ] || [ -z "$NETLIFY_SITE_ID" ]; then
+            echo "::error::Faltan los secrets NETLIFY_AUTH_TOKEN y/o NETLIFY_SITE_ID en el repositorio."
+            exit 1
+          fi
+          # Builds here (pnpm run build + functions bundling from netlify.toml) and publishes to production.
+          npx --yes netlify-cli@27.29.0 deploy --prod --context production \
+            --site "$NETLIFY_SITE_ID" \
+            --message "GitHub ${GITHUB_SHA::7}: ${COMMIT_TITLE%%$'\n'*}"

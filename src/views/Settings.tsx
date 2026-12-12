@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Spinner } from '../components/bits';
 import { ScheduleEditor } from '../components/checks';
+import { ChangePassword } from './Auth';
 import { currentSubscription, disablePush, enablePush, isIOS, isStandalone, pushSupported } from '../push';
 import { ago, toast, useAsync } from '../util';
 
 const CALLMEBOT_URL = 'https://www.callmebot.com/blog/free-api-whatsapp-messages/';
 
-export function Settings({ onLogout }: { onLogout: () => void }) {
+export function Settings({ email, onLogout }: { email?: string; onLogout: () => void }) {
   const settings = useAsync(() => api.settings(), []);
+  const me = useAsync(() => api.me(), []);
   const stores = useAsync(() => api.stores(), []);
   const status = useAsync(() => api.status(), []);
   const [phone, setPhone] = useState('');
@@ -45,6 +47,42 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
       <header className="page-head">
         <h1>Ajustes</h1>
       </header>
+
+      <section className="card">
+        <h2>Cuenta</h2>
+        <dl className="account">
+          <dt>Correo</dt>
+          <dd>{me.data?.email ?? email ?? '—'}</dd>
+          {me.data && (
+            <>
+              <dt>Productos activos</dt>
+              <dd>
+                {me.data.usage.activeProducts}
+                {!me.data.limits.exempt && ` de ${me.data.limits.maxProducts}`} · hasta {me.data.limits.exempt ? 'las que quieras' : me.data.limits.maxListings} tiendas por producto
+              </dd>
+              <dt>ID de usuario</dt>
+              <dd className="account-id">
+                <code>{me.data.id}</code>
+                <button
+                  className="link"
+                  onClick={() =>
+                    navigator.clipboard
+                      .writeText(me.data!.id)
+                      .then(() => toast('ID copiado'))
+                      .catch(() => toast('No se pudo copiar', 'err'))
+                  }
+                >
+                  Copiar
+                </button>
+              </dd>
+            </>
+          )}
+        </dl>
+        <p className="hint">Tus productos, alertas y ajustes son solo tuyos: ninguna otra cuenta puede verlos.</p>
+        <div className="row">
+          <ChangePassword />
+        </div>
+      </section>
 
       <section className="card">
         <div className="section-head">
@@ -168,6 +206,13 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
           Última revisión automática:{' '}
           {status.data?.cronLast ? `${ago(status.data.cronLast.at)} (${status.data.cronLast.checked} producto(s) revisados)` : 'todavía no ha corrido'}
         </p>
+        {me.data && (
+          <p className="hint">
+            Para ahorrar recursos, las revisiones automáticas se pausan si pasas {me.data.limits.inactiveDays} días sin abrir la app; se reanudan
+            solas cuando vuelves. «Revisar todo ahora» se puede usar cada{' '}
+            {me.data.limits.checkAllCooldownMin >= 120 ? `${Math.round(me.data.limits.checkAllCooldownMin / 60)} horas` : `${me.data.limits.checkAllCooldownMin} minutos`}.
+          </p>
+        )}
         {s && (
           <label className="check">
             <input type="checkbox" checked={s.notifyErrors} onChange={(e) => run('err', async () => { await api.saveSettings({ notifyErrors: e.target.checked }); settings.setData({ ...s, notifyErrors: e.target.checked }); })} />
@@ -207,7 +252,7 @@ export function Settings({ onLogout }: { onLogout: () => void }) {
         </p>
       </section>
 
-      <button className="btn btn-ghost block" onClick={() => api.logout().then(onLogout)}>
+      <button className="btn btn-ghost block" onClick={onLogout}>
         Cerrar sesión
       </button>
     </div>

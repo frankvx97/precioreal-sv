@@ -1,18 +1,40 @@
-const COOKIE = 'pt_session';
-const MAX_AGE_S = 60 * 60 * 24 * 365;
+import { getUser } from '@netlify/identity';
+import { isValidUserId, rootDB } from './db';
 
-function secret(): string {
-  const s = process.env.SESSION_SECRET || process.env.APP_PASSWORD;
-  if (!s) throw new Error('SESSION_SECRET / APP_PASSWORD no configurados');
-  return s;
+/**
+ * Authentication is Netlify Identity. The browser logs in with @netlify/identity, which stores the access
+ * token (a JWT) in the `nf_jwt` cookie; every /api request carries it. On the server, `getUser()` from the
+ * same package checks that token with the Identity service (or uses the claims Netlify already verified) and
+ * gives us the user. Nothing here trusts an id sent by the client: the id always comes from the token.
+ */
+export interface AuthUser {
+  id: string;
+  email?: string;
 }
 
-async function hmac(data: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret()), { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-  ]);
-  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
-  return Buffer.from(sig).toString('base64url');
+export async function currentUser(): Promise<AuthUser | null> {
+  try {
+    const u = await getUser();
+    if (!u || !isValidUserId(u.id)) return null;
+    return { id: u.id, email: u.email };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * CSRF guard for state-changing requests. The session cookie is SameSite=Lax, and browsers always send
+ * `Origin` on non-GET fetches, so a request from another site is refused here.
+ */
+export function sameOrigin(req: Request): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return true;
+  try {
+    const host = req.headers.get('x-forwarded-host') || new URL(req.url).host;
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 }
 
 function safeEqual(a: string, b: string): boolean {
@@ -22,35 +44,36 @@ function safeEqual(a: string, b: string): boolean {
   return r === 0;
 }
 
-export function passwordMatches(input: string): boolean {
-  const pw = process.env.APP_PASSWORD;
-  if (!pw) return false;
-  return safeEqual(input.trim(), pw);
+// ---- internal calls (scheduler / API → background worker) ----
+
+let cachedSecret: string | null = null;
+/** WORKER_SECRET (or the old SESSION_SECRET) if set; otherwise a random secret generated once and kept in Blobs. */
+async function workerSecret(): Promise<string> {
+  const env = process.env.WORKER_SECRET || process.env.SESSION_SECRET;
+  if (env) return env;
+  if (cachedSecret) return cachedSecret;
+  const meta = rootDB().meta;
+  let s = await meta.get<string>('worker-secret');
+  if (!s) {
+    s = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64url');
+    await meta.set('worker-secret', s);
+  }
+  cachedSecret = s;
+  return s;
 }
 
-export async function sessionCookie(): Promise<string> {
-  const issued = Date.now().toString(36);
-  const token = `${issued}.${await hmac('v1:' + issued)}`;
-  return `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${MAX_AGE_S}`;
-}
-
-export function clearCookie(): string {
-  return `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
-}
-
-export async function isAuthed(req: Request): Promise<boolean> {
-  if (!process.env.APP_PASSWORD) return true; // no password configured → open (local dev)
-  const cookie = req.headers.get('cookie') ?? '';
-  const m = cookie.match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
-  if (!m) return false;
-  const [issued, sig] = m[1].split('.');
-  if (!issued || !sig) return false;
-  const age = Date.now() - parseInt(issued, 36);
-  if (!(age >= 0 && age < MAX_AGE_S * 1000)) return false;
-  return safeEqual(sig, await hmac('v1:' + issued));
+async function hmac(data: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(await workerSecret()), { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ]);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(data));
+  return Buffer.from(sig).toString('base64url');
 }
 
 /** Shared secret for internal calls (scheduler → background worker). */
 export async function workerToken(): Promise<string> {
   return hmac('worker');
+}
+export async function isWorkerToken(token: string | null): Promise<boolean> {
+  return !!token && safeEqual(token, await workerToken());
 }
