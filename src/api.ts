@@ -86,7 +86,7 @@ export const api = {
   }) => req<Product>('/products', { method: 'POST', json: body }),
   updateProduct: (
     id: string,
-    body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>> & { schedule?: CheckSchedule | null },
+    body: Partial<Pick<Product, 'name' | 'notes' | 'archived' | 'image'>> & { heroImage?: string | null; schedule?: CheckSchedule | null },
   ) =>
     req<Product>(`/products/${id}`, { method: 'PATCH', json: body }),
   deleteProduct: (id: string) => req(`/products/${id}`, { method: 'DELETE' }),

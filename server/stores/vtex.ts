@@ -17,9 +17,11 @@ export function vtexSlug(url: string): string | null {
 export function parseVtexProduct(p: any): Extracted {
   let best: { price: number; list: number | null; qty: number; avail: boolean } | null = null;
   let image: string | undefined;
+  const images: string[] = [];
   let sku: string | undefined;
   for (const it of p.items ?? []) {
     image ??= it.images?.[0]?.imageUrl;
+    if (!images.length) for (const im of it.images ?? []) if (im?.imageUrl) images.push(im.imageUrl);
     for (const s of it.sellers ?? []) {
       const o = s.commertialOffer ?? {};
       const price = parsePrice(o.Price);
@@ -40,6 +42,7 @@ export function parseVtexProduct(p: any): Extracted {
     regularPrice: best?.list && best.list > best.price ? best.list : null,
     inStock: best ? best.avail : false,
     image,
+    images: images.length ? images.slice(0, 12) : undefined,
     sku: p.productReference || sku,
     currency: 'USD',
     via: 'vtex-api',

@@ -8,6 +8,8 @@ export interface Extracted {
   regularPrice?: number | null;
   inStock?: boolean | null;
   image?: string;
+  /** All product photos found, best first */
+  images?: string[];
   sku?: string;
   currency?: string;
   via?: string;
@@ -134,13 +136,16 @@ export function fromJsonLd($: CheerioRoot, baseUrl: string): Extracted | null {
   }
   if (stock == null && offers.length) stock = availabilityToStock(offers[0]?.availability);
 
-  const img = Array.isArray(product.image) ? product.image[0] : product.image;
+  const imgs = (Array.isArray(product.image) ? product.image : [product.image])
+    .map((i: any) => absUrl(typeof i === 'object' ? i?.url ?? i?.contentUrl : i, baseUrl))
+    .filter(Boolean) as string[];
   return {
     title: cleanText(product.name),
     price,
     regularPrice: regular != null && price != null && regular > price ? regular : null,
     inStock: stock,
-    image: absUrl(typeof img === 'object' ? img?.url ?? img?.contentUrl : img, baseUrl),
+    image: imgs[0],
+    images: imgs.length ? imgs : undefined,
     sku: product.sku ? String(product.sku) : product.mpn ? String(product.mpn) : undefined,
     currency,
     via: 'jsonld',
@@ -164,6 +169,11 @@ export function fromMeta($: CheerioRoot, baseUrl: string): Extracted {
     regularPrice: original && finalPrice && original > finalPrice ? original : null,
     inStock: availabilityToStock(avail),
     image: absUrl(meta('og:image') ?? meta('og:image:secure_url') ?? meta('twitter:image'), baseUrl),
+    images: uniqueImages(
+      $('meta[property="og:image"], meta[property="og:image:secure_url"], meta[name="og:image"]')
+        .map((_, el) => absUrl($(el).attr('content'), baseUrl))
+        .get(),
+    ),
     sku: $('[itemprop="sku"]').first().attr('content') ?? ($('[itemprop="sku"]').first().text().trim() || undefined),
     currency: meta('product:price:currency') ?? meta('og:price:currency'),
     via: 'meta',
@@ -192,6 +202,26 @@ export function fromMagento($: CheerioRoot): Extracted | null {
   };
 }
 
+/** Drops empty and repeated URLs (ignoring query strings that only bust caches), keeps order. */
+export function uniqueImages(list: (string | undefined | null)[]): string[] | undefined {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const u of list) {
+    if (!u || !/^https?:\/\//i.test(u)) continue;
+    const key = u.replace(/[?#].*$/, '');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(u);
+  }
+  return out.length ? out.slice(0, 12) : undefined;
+}
+
+/** Magento 2 product gallery (`mage/gallery/gallery` init JSON): full-size photos. */
+export function magentoGallery(html: string, baseUrl: string): string[] | undefined {
+  const urls = [...html.matchAll(/"full"\s*:\s*"([^"]+)"/g)].map((m) => absUrl(m[1].replace(/\\\//g, '/'), baseUrl));
+  return uniqueImages(urls);
+}
+
 /** Merge partial extractions, earlier sources win for each field. */
 export function merge(...parts: (Extracted | null | undefined)[]): Extracted {
   const out: Extracted = {};
@@ -207,6 +237,7 @@ export function merge(...parts: (Extracted | null | undefined)[]): Extracted {
     }
     if (used && p.via) vias.push(p.via);
   }
+  out.images = uniqueImages([out.image, ...parts.flatMap((p) => p?.images ?? [])]);
   if (out.regularPrice != null && out.price != null && out.regularPrice <= out.price) out.regularPrice = null;
   out.via = vias.join('+') || undefined;
   return out;
@@ -255,5 +286,5 @@ export function sliceBalanced(s: string, start: number): string | null {
 
 export function genericExtract(html: string, url: string): Extracted {
   const $ = cheerio.load(html);
-  return merge(fromJsonLd($, url), fromMagento($), fromMeta($, url));
+  return merge(fromJsonLd($, url), fromMagento($), fromMeta($, url), { images: magentoGallery(html, url) });
 }

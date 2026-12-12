@@ -273,6 +273,13 @@ export const Icon = {
       <path d="M3 8l9 5 9-5M12 13v8" />
     </>,
   ),
+  photos: svg(
+    18,
+    <>
+      <rect x="3" y="5" width="14" height="14" rx="2" />
+      <path d="M7 3h12a2 2 0 0 1 2 2v12M3 15l4-4 4 4 2-2 4 4" />
+    </>,
+  ),
   chart: svg(22, <path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6" />),
   tag: svg(
     22,
