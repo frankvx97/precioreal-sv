@@ -1,5 +1,6 @@
 import type { Config, Context } from '@netlify/functions';
-import { assess, dailyBest, dailySeries, dayKey, pickBestListing } from '../../shared/analysis';
+import { assess, dailyBest, dailySeries, dayKey, pickBestListing, withOfferEnds } from '../../shared/analysis';
+import { isDay, isManual, normalizeContact, parseManualInput } from '../../shared/manual';
 import type { Alert, AlertType, PricePoint, Product, Settings } from '../../shared/types';
 import { currentUser, sameOrigin, workerToken } from '../../server/auth';
 import {
@@ -28,7 +29,16 @@ import { normalizeSchedule } from '../../shared/schedule';
 import { appUrl, getVapid, sendPush, sendWhatsApp } from '../../server/notify';
 import { STORES, normalizeUrl, scrapeUrl } from '../../server/stores';
 import { ALL_STEPS, type DiscoveryStep, deleteJobData, getJob, getScan, jobIsLive, queueJob } from '../../server/jobs';
-import { appendPoint, backfillProduct, checkProduct, newListing, pointFromResult, recomputeSummary } from '../../server/tracker';
+import {
+  appendPoint,
+  backfillProduct,
+  checkProduct,
+  newListing,
+  newManualListing,
+  pointFromResult,
+  recomputeSummary,
+  settleExpiredOffers,
+} from '../../server/tracker';
 
 export const config: Config = { path: '/api/*' };
 
@@ -91,14 +101,17 @@ async function kickDiscovery(req: Request, u: UserDB, productId: string, steps: 
 }
 
 async function productDetail(u: UserDB, p: Product) {
+  await settleExpiredOffers(u, [p]);
   const histories = await getHistories(u, p);
-  const series = dailyBest(histories);
+  // Charts stop carrying a manual store's flyer price past its "válido hasta" day.
+  const shown = withOfferEnds(p.listings, histories);
+  const series = dailyBest(shown);
   const best = pickBestListing(p.listings);
   const assessment = assess(series, best?.regularPrice ?? null);
   const from = series[0]?.day;
   const to = series[series.length - 1]?.day;
   const perListing: Record<string, (number | null)[]> = {};
-  if (from && to) for (const l of p.listings) perListing[l.id] = dailySeries(histories[l.id] ?? [], from, to);
+  if (from && to) for (const l of p.listings) perListing[l.id] = dailySeries(shown[l.id] ?? [], from, to);
   const [job, scan, checks, settings] = await Promise.all([getJob(u, p.id), getScan(u, p.id), getChecks(u, p.id), getSettings(u)]);
   return {
     product: p,
@@ -179,6 +192,11 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     const b = await body(req);
     const url = b.url ? normalizeUrl(String(b.url)) : null;
     if (b.url && !url) return err('Enlace inválido');
+    // A store without a website (WhatsApp, Instagram, Marketplace): the price comes from the form, which the
+    // browser may have filled by reading a photo. The photo itself never reaches the server.
+    const manual = b.manual ? parseManualInput(b.manual) : null;
+    if (manual && 'error' in manual) return err(manual.error);
+    if (manual && url) return err('Envía un enlace de tienda o una tienda manual, no ambos');
     const now = new Date().toISOString();
     let p: Product;
     if (b.productId) {
@@ -208,7 +226,13 @@ async function route(req: Request, ctx: Context): Promise<Response> {
       if (pt) await saveHistory(u, l.id, appendPoint(await getHistory(u, l.id), pt));
       if (b.backfill === false) l.backfill = { status: 'skipped' };
     }
-    if (!p.name) p.name = String(b.name || p.listings[0]?.title || 'Producto sin nombre').slice(0, 200);
+    if (manual) {
+      if (!exempt && p.listings.length >= lim.maxListings) return err(`Un producto puede tener hasta ${lim.maxListings} tiendas.`, 409);
+      const l = newManualListing(manual);
+      p.listings.push(l);
+      await saveHistory(u, l.id, [{ t: now, p: manual.price, r: manual.regularPrice, s: true, src: 'manual' }]);
+    }
+    if (!p.name) p.name = String(b.name || p.listings[0]?.title || 'Producto sin nombre').trim().slice(0, 200) || 'Producto sin nombre';
     if (!p.image) p.image = p.listings.find((l) => l.image)?.image;
     await recomputeSummary(u, p);
     if (Array.isArray(b.alerts)) for (const a of b.alerts) p.alerts.push(buildAlert(a, p.summary?.bestPrice ?? null));
@@ -216,6 +240,8 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     // If a discovery run is already going, leave it alone: the new store's history stays "pending" and the
     // daily cron imports it.
     if (url && !jobIsLive(await getJob(u, p.id))) await kickDiscovery(req, u, p.id, b.backfill === false ? ['signals', 'market'] : ALL_STEPS, ctx);
+    // A new product that starts from a seller's flyer: look for the same model in the stores we can read.
+    else if (manual && !b.productId && !jobIsLive(await getJob(u, p.id))) await kickDiscovery(req, u, p.id, ['market'], ctx);
     return json(p, 201);
   }
 
@@ -256,8 +282,12 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     if (seg[2] === 'refresh' && m === 'POST') {
       // Opens each store link again and compares with the stored price (all stores, or the ones asked for).
       const b = await body(req).catch(() => ({}) as any);
-      const ids = Array.isArray(b?.listingIds) ? p.listings.filter((l) => b.listingIds.includes(l.id)).map((l) => l.id) : undefined;
-      if (ids && !ids.length) return err('Tienda no encontrada', 404);
+      const asked = Array.isArray(b?.listingIds) ? p.listings.filter((l) => b.listingIds.includes(l.id)) : undefined;
+      if (asked && !asked.length) return err('Tienda no encontrada', 404);
+      const pool = asked ?? p.listings;
+      if (pool.length && pool.every(isManual))
+        return err('Las tiendas sin sitio web no se pueden refrescar: registra su precio nuevo a mano o desde una imagen.');
+      const ids = asked?.map((l) => l.id);
       await checkProduct(u, p, { listingIds: ids, trigger: 'manual' });
       return json(await productDetail(u, p));
     }
@@ -292,6 +322,24 @@ async function route(req: Request, ctx: Context): Promise<Response> {
     if (seg[2] === 'listings' && seg[3]) {
       const l = p.listings.find((x) => x.id === seg[3]);
       if (!l) return err('Tienda no encontrada', 404);
+      if (m === 'PATCH' && seg.length === 4) {
+        // Only a manual store's name and contact can be edited; a web store's data comes from its page.
+        if (!isManual(l)) return err('Solo se pueden editar las tiendas sin sitio web');
+        const b = await body(req);
+        if (b.storeName !== undefined) {
+          const name = String(b.storeName).trim().replace(/\s+/g, ' ').slice(0, 80);
+          if (!name) return err('Escribe el nombre de la tienda');
+          l.storeName = name;
+        }
+        if (b.link !== undefined) {
+          const link = normalizeContact(b.link);
+          if (link === null) return err('El enlace no es válido. Usa un enlace https, un número de WhatsApp o un @usuario.');
+          l.url = link;
+        }
+        await recomputeSummary(u, p);
+        await saveProduct(u, p);
+        return json(await productDetail(u, p));
+      }
       if (m === 'DELETE' && seg.length === 4) {
         p.listings = p.listings.filter((x) => x.id !== l.id);
         await u.history.del(l.id);
@@ -304,6 +352,7 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         const b = await body(req);
         const price = Number(b.price);
         if (!(price > 0)) return err('Precio inválido');
+        if (b.validUntil && !isDay(b.validUntil)) return err('La fecha «válido hasta» no es válida');
         const t = b.date ? new Date(b.date + 'T18:00:00Z').toISOString() : new Date().toISOString();
         const h = await getHistory(u, l.id);
         h.push({ t, p: price, r: b.regular ? Number(b.regular) : null, s: true, src: 'manual' });
@@ -311,6 +360,14 @@ async function route(req: Request, ctx: Context): Promise<Response> {
         if (!b.date || dayKey(t) === dayKey(new Date())) {
           l.currentPrice = price;
           l.inStock = true;
+          if (isManual(l)) {
+            // For a store without a website this is its only reading: the flyer's "regular" and end date go with it.
+            const regular = b.regular ? Number(b.regular) : null;
+            l.regularPrice = regular && regular > price ? regular : null;
+            if (b.validUntil) l.validUntil = b.validUntil;
+            else delete l.validUntil;
+            l.lastCheckedAt = l.lastSuccessAt = new Date().toISOString();
+          }
         }
         await recomputeSummary(u, p);
         await saveProduct(u, p);

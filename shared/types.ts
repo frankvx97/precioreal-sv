@@ -47,6 +47,14 @@ export interface Listing {
   backfill: BackfillState;
   /** Clues from the store about the listing's age / promotions (no prices). */
   signals?: ListingSignals;
+  /**
+   * 'manual' = a seller without a website (WhatsApp, Instagram, Facebook, Marketplace). Its price comes only
+   * from the person (typed or read from a photo of the flyer); `url` is the contact link and may be empty.
+   * Missing = a store page we can read ('web').
+   */
+  kind?: 'web' | 'manual';
+  /** Manual stores: last day (YYYY-MM-DD) the flyer says the price is valid. After it, the price stops counting as current. */
+  validUntil?: string;
   addedAt: string;
 }
 

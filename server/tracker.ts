@@ -1,5 +1,6 @@
 import { evaluateAlerts } from '../shared/alerts';
 import { dayKey, pickBestListing, summarize } from '../shared/analysis';
+import { isManual, isOfferExpired, MANUAL_STORE_ID, type ManualInput } from '../shared/manual';
 import { compareCheck, isScheduleDue } from '../shared/schedule';
 import type { CheckReport, CheckSchedule, Listing, ListingCheck, PricePoint, Product, ScrapeResult } from '../shared/types';
 import {
@@ -44,6 +45,29 @@ export function newListing(url: string, r: ScrapeResult): Listing {
     consecutiveFailures: r.ok ? 0 : 1,
     backfill: { status: 'pending' },
     signals: r.ok && r.signals ? mergeSignals(undefined, r.signals) : undefined,
+    addedAt: now,
+  };
+}
+
+/** A store without a website: its price comes from the person (typed or read from a photo), never from a page. */
+export function newManualListing(m: ManualInput): Listing {
+  const now = new Date().toISOString();
+  return {
+    id: newId(),
+    url: m.url,
+    store: MANUAL_STORE_ID,
+    storeName: m.storeName,
+    title: m.title,
+    currentPrice: m.price,
+    regularPrice: m.regularPrice,
+    inStock: true,
+    lastCheckedAt: now,
+    lastSuccessAt: now,
+    lastError: null,
+    consecutiveFailures: 0,
+    backfill: { status: 'skipped' },
+    kind: 'manual',
+    ...(m.validUntil ? { validUntil: m.validUntil } : {}),
     addedAt: now,
   };
 }
@@ -96,7 +120,8 @@ export async function checkProduct(
   p: Product,
   opts: { listingIds?: string[]; silent?: boolean; trigger?: CheckReport['trigger'] } = {},
 ): Promise<Product> {
-  const targets = p.listings.filter((l) => !opts.listingIds || opts.listingIds.includes(l.id));
+  // Manual stores have no page to open: their price only changes when the person records a new one.
+  const targets = p.listings.filter((l) => !isManual(l) && (!opts.listingIds || opts.listingIds.includes(l.id)));
   const prevBest = p.summary?.bestPrice ?? pickBestListing(p.listings)?.currentPrice ?? null;
   const prevMin = p.summary?.minPrice ?? null;
   const wasInStock = anyInStock(p.listings);
@@ -168,8 +193,25 @@ export async function recomputeSummary(u: UserDB, p: Product): Promise<Product> 
   return p;
 }
 
+/**
+ * Products whose best price was a manual store's offer that has now ended get their summary recomputed, so
+ * the home screen stops showing that price as current. Returns how many changed.
+ */
+export async function settleExpiredOffers(u: UserDB, products: Product[], now = Date.now()): Promise<number> {
+  let n = 0;
+  for (const p of products) {
+    const best = p.listings.find((l) => l.id === p.summary?.bestListingId);
+    if (!best || !isOfferExpired(best, now)) continue;
+    await recomputeSummary(u, p);
+    await saveProduct(u, p);
+    n++;
+  }
+  return n;
+}
+
 /** Whether the cron should re-check this listing now, given the product's frequency. */
 export function isDue(l: Listing, schedule: CheckSchedule, now = Date.now()): boolean {
+  if (isManual(l)) return false;
   return isScheduleDue(l.lastCheckedAt, schedule, !!l.lastError, now);
 }
 
@@ -324,12 +366,13 @@ export async function runCron(
       }
     }
     const products = (await listProducts(u)).filter((p) => !p.archived);
+    await settleExpiredOffers(u, products);
     const settings = await getSettings(u);
     // Oldest first so a short budget still rotates through everything.
     const due = products
       .map((p) => {
         const sched = scheduleFor(p, settings);
-        return { p, ids: p.listings.filter((l) => force || isDue(l, sched)).map((l) => l.id) };
+        return { p, ids: p.listings.filter((l) => !isManual(l) && (force || isDue(l, sched))).map((l) => l.id) };
       })
       .filter((x) => x.ids.length)
       .sort((a, b) => (a.p.summary?.computedAt ?? '').localeCompare(b.p.summary?.computedAt ?? ''));

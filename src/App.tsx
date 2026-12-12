@@ -62,7 +62,14 @@ export function App() {
   else if (path === '/agregar' || path === '/share') {
     // Web Share Target sends ?url= / ?text= / ?title=
     const shared = url.searchParams.get('url') || findUrl(url.searchParams.get('text')) || findUrl(url.searchParams.get('title'));
-    view = <AddProduct key={loc} initialUrl={shared} intoProductId={url.searchParams.get('into')} />;
+    view = (
+      <AddProduct
+        key={loc}
+        initialUrl={shared}
+        intoProductId={url.searchParams.get('into')}
+        manual={!shared && url.searchParams.get('modo') === 'sin-sitio'}
+      />
+    );
     tab = 'add';
   } else if (path === '/notificaciones') {
     view = <Notifications onRead={refreshUnread} />;
@@ -108,10 +115,6 @@ export function App() {
           {Icon.home}
           <span>Productos</span>
         </a>
-        <a href="/agregar" className={tab === 'add' ? 'on' : ''} aria-current={tab === 'add' ? 'page' : undefined} onClick={go('/agregar')}>
-          {Icon.plus}
-          <span>Agregar</span>
-        </a>
         <a href="/notificaciones" className={tab === 'notifs' ? 'on' : ''} aria-current={tab === 'notifs' ? 'page' : undefined} onClick={go('/notificaciones')}>
           <span className="icon-wrap">
             {Icon.bell}
@@ -125,6 +128,16 @@ export function App() {
           <span>Ajustes</span>
         </a>
       </nav>
+      {/* Fuera de la barra: un ancestro con backdrop-filter rompería su position: fixed */}
+      <a
+        href="/agregar"
+        className={`fab ${tab === 'add' ? 'on' : ''}`}
+        aria-current={tab === 'add' ? 'page' : undefined}
+        onClick={go('/agregar')}
+        aria-label="Agregar producto"
+      >
+        {Icon.plus}
+      </a>
       <Toasts />
     </div>
   );

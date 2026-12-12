@@ -286,20 +286,19 @@ main {
 .sidenav {
   display: none;
 }
-/* Barra de pestañas flotante */
+/* Barra de pestañas flotante y, a su derecha en la misma línea, el botón de agregar (FAB). */
 .tabbar {
+  --fab-space: calc(var(--tabbar-h) + 10px);
   position: fixed;
   left: 12px;
-  right: 12px;
+  right: calc(12px + var(--fab-space));
   bottom: var(--tabbar-gap);
   z-index: 20;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   height: var(--tabbar-h);
   padding: 6px;
   border-radius: 24px;
-  max-width: 480px;
-  margin: 0 auto;
   box-shadow: inset 0 1px 0 var(--hi), inset 0 -1px 0 var(--lo), var(--shadow-float);
   view-transition-name: tabbar;
 }
@@ -326,6 +325,37 @@ main {
 }
 .tabbar a:active {
   transform: scale(0.96);
+}
+.fab {
+  position: fixed;
+  right: 12px;
+  bottom: var(--tabbar-gap);
+  z-index: 21;
+  width: var(--tabbar-h);
+  height: var(--tabbar-h);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), inset 0 -1px 0 rgba(0, 0, 0, 0.12), var(--shadow-float);
+  view-transition-name: fab;
+  transition: transform 0.2s var(--ease), background-color 0.2s var(--ease), color 0.2s var(--ease);
+}
+.fab svg {
+  width: 26px;
+  height: 26px;
+}
+.fab:active {
+  transform: scale(0.94);
+}
+/* En la pantalla de agregar, el FAB se vuelve vidrio con el ícono en acento: indica dónde estás. */
+.fab.on {
+  background: var(--glass-2);
+  color: var(--accent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-float);
 }
 .icon-wrap {
   position: relative;
@@ -356,7 +386,8 @@ main {
     display: grid;
     grid-template-columns: 232px 1fr;
   }
-  .tabbar {
+  .tabbar,
+  .fab {
     display: none;
   }
   main {
@@ -633,6 +664,7 @@ textarea.input {
 }
 .section-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
@@ -1231,8 +1263,16 @@ textarea.input {
 }
 .detail-actions {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+.detail-actions .btn-primary {
+  min-width: 0;
+}
+.btn-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .detail-actions .btn-primary:only-child {
   grid-column: 1 / -1;
@@ -2286,6 +2326,69 @@ textarea.input {
   font-weight: 500;
 }
 
+/* ---- Stores without a website (read the price from a photo) ---- */
+.mode-switch {
+  display: flex;
+  margin: 0 0 4px;
+}
+.image-reader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.image-reader .btn {
+  gap: 8px;
+}
+.reader-preview {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.reader-preview img {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  flex: none;
+}
+.reader-preview .hint {
+  margin: 0;
+}
+.reader-text summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+.reader-text pre {
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 180px;
+  overflow: auto;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 6px 0 0;
+}
+.manual-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 12px;
+}
+.manual-form > .field:first-of-type {
+  margin-top: 8px;
+}
+.manual-update {
+  border-top: 1px solid var(--border);
+  margin-top: 10px;
+  padding-top: 6px;
+}
+.row.tight {
+  margin-top: 0;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
 
 /* ---------- transiciones de navegación (View Transitions) ---------- */
 /* Entrar a un producto: la lista se corre un poco a la izquierda y el detalle entra desde la derecha. Volver: al revés. */
@@ -2337,6 +2440,7 @@ textarea.input {
   }
 }
 ::view-transition-group(tabbar),
+::view-transition-group(fab),
 ::view-transition-group(sidenav) {
   animation: none;
 }

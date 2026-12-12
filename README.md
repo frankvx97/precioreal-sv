@@ -22,6 +22,17 @@ Rastreador de precios para tiendas en línea de El Salvador, con cuentas por inv
 
 Si una tienda no se puede leer, puedes guardar el producto igual y registrar precios a mano.
 
+### Tiendas sin sitio web (WhatsApp, Instagram, Facebook, Marketplace)
+
+En «Agregar» (o «Sin sitio web» en el detalle de un producto) puedes registrar un vendedor que solo vende por redes:
+nombre, enlace de contacto (WhatsApp, perfil o publicación), precio, precio regular y «válido hasta».
+
+- Los datos se pueden leer de una foto o captura del afiche. La lectura corre en el navegador con
+  [Tesseract.js](https://github.com/naptha/tesseract.js) (se descarga de jsDelivr la primera vez y queda en caché);
+  la imagen no se sube ni se guarda, solo los datos que confirmas.
+- Estas tiendas nunca se revisan solas ni se refrescan: actualizas su precio a mano o desde otra imagen.
+- Cuando pasa la fecha de «válido hasta», la oferta deja de contar como mejor precio y la gráfica deja de mostrarla.
+
 ## Arquitectura
 
 - **Frontend:** Vite + React (SPA instalable como PWA, con share target en Android). En `src/`.
