@@ -118,6 +118,13 @@ export function ProductDetail({ id }: { id: string }) {
   return (
     <div className="page detail" ref={rootRef}>
       <header className="detail-bar">
+        <div className="detail-bar-blur" aria-hidden>
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </div>
         <button className="icon-btn glass-btn" onClick={back} aria-label="Volver">
           {Icon.back}
         </button>
