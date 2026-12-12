@@ -1,79 +1,60 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from './api';
+import { signOut, useAuth } from './auth';
 import { Icon, Spinner, Toasts } from './components/bits';
 import { findUrl, navigate, toast, useLocation } from './util';
 import { AddProduct } from './views/AddProduct';
+import { Invite, Login, NewPassword, Recover } from './views/Auth';
 import { Home } from './views/Home';
+import { Landing } from './views/Landing';
 import { Notifications } from './views/Notifications';
 import { ProductDetail } from './views/ProductDetail';
 import { Settings } from './views/Settings';
 
-function Login({ onDone }: { onDone: () => void }) {
-  const [pw, setPw] = useState('');
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className="login">
-      <form
-        className="card login-card"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          try {
-            await api.login(pw);
-            onDone();
-          } catch (err) {
-            toast((err as Error).message, 'err');
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <img src="/icon.svg" alt="" width={56} height={56} />
-        <h1>PrecioReal</h1>
-        <p className="sub">Historial de precios y alertas para tiendas de El Salvador.</p>
-        <input className="input" type="password" placeholder="Contraseña" value={pw} onChange={(e) => setPw(e.target.value)} autoFocus autoComplete="current-password" />
-        <button className="btn btn-primary block" disabled={busy || !pw}>
-          {busy ? <Spinner /> : 'Entrar'}
-        </button>
-      </form>
-      <Toasts />
-    </div>
-  );
+/** Pages anyone can open. Everything else needs an account. */
+function PublicRoutes({ loc }: { loc: string }) {
+  const url = new URL(loc, location.origin);
+  const path = url.pathname;
+  if (path === '/') return <Landing />;
+  if (path === '/recuperar') return <Recover />;
+  if (path === '/invitacion') return <Invite />;
+  // /entrar, or any app page opened while logged out (comes back to it after logging in).
+  const next = path === '/entrar' ? url.searchParams.get('next') ?? undefined : loc;
+  return <Login next={next} />;
 }
 
 export function App() {
   const loc = useLocation();
-  const [authed, setAuthed] = useState<boolean | null>(null);
+  const user = useAuth();
   const [unread, setUnread] = useState(0);
-
-  useEffect(() => {
-    api.session().then((s) => setAuthed(s.authed)).catch(() => setAuthed(false));
-    const onUnauth = () => setAuthed(false);
-    window.addEventListener('pt:unauthorized', onUnauth);
-    return () => window.removeEventListener('pt:unauthorized', onUnauth);
-  }, []);
 
   const refreshUnread = useCallback(() => {
     api.notifications().then((n) => setUnread(n.filter((x) => !x.read).length)).catch(() => {});
   }, []);
   useEffect(() => {
-    if (!authed) return;
+    if (!user) return;
     refreshUnread();
     const onVis = () => document.visibilityState === 'visible' && refreshUnread();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [authed, refreshUnread, loc]);
+  }, [user, refreshUnread, loc]);
 
-  if (authed === null)
+  // Logged-in people don't need the public pages.
+  const path = new URL(loc, location.origin).pathname;
+  useEffect(() => {
+    if (user && ['/entrar', '/recuperar', '/invitacion'].includes(path)) navigate('/', { replace: true });
+  }, [user, path]);
+
+  if (user === undefined)
     return (
       <div className="boot">
         <Spinner />
       </div>
     );
-  if (!authed) return <Login onDone={() => setAuthed(true)} />;
+  if (!user) return <PublicRoutes loc={loc} />;
+  if (path === '/nueva-contrasena') return <NewPassword />;
 
   const url = new URL(loc, location.origin);
-  const path = url.pathname;
   let view;
   let tab: 'home' | 'add' | 'notifs' | 'settings' | null = null;
   const pm = path.match(/^\/p\/([\w-]+)/);
@@ -87,7 +68,7 @@ export function App() {
     view = <Notifications onRead={refreshUnread} />;
     tab = 'notifs';
   } else if (path === '/ajustes') {
-    view = <Settings onLogout={() => setAuthed(false)} />;
+    view = <Settings email={user.email} onLogout={() => signOut().catch((e) => toast((e as Error).message, 'err'))} />;
     tab = 'settings';
   } else {
     view = <Home />;

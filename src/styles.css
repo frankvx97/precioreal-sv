@@ -1243,6 +1243,247 @@ textarea.input {
   border-radius: 14px;
 }
 
+/* ---------- account pages (login, invite, recovery) ---------- */
+.auth-wrap {
+  width: min(100%, 400px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.auth-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+  text-decoration: none;
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: -0.02em;
+}
+.auth-brand img {
+  border-radius: 9px;
+}
+.login-card h1 {
+  font-size: 24px;
+}
+.auth-form {
+  width: 100%;
+  text-align: left;
+}
+.auth-form .btn {
+  margin-top: 12px;
+}
+.auth-link {
+  align-self: center;
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.auth-footer {
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+}
+.auth-footer a {
+  font-weight: 600;
+  text-decoration: none;
+}
+
+/* ---------- account (Ajustes) ---------- */
+.account {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+.account dt {
+  color: var(--muted);
+}
+.account dd {
+  margin: 0;
+  min-width: 0;
+}
+.account-id {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.account-id code {
+  font-size: 12px;
+}
+
+/* ---------- landing ---------- */
+.landing {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: max(12px, env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 48px;
+}
+.landing-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+}
+.hero {
+  display: grid;
+  gap: 28px;
+  align-items: center;
+}
+.eyebrow {
+  margin: 0 0 10px;
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.hero h1 {
+  font-size: clamp(34px, 6.5vw, 54px);
+  letter-spacing: -0.035em;
+  line-height: 1.04;
+}
+.lead {
+  font-size: 18px;
+  color: var(--muted);
+  margin: 16px 0 0;
+  max-width: 34em;
+}
+.hero-cta {
+  margin-top: 24px;
+}
+.hero-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+}
+.sample-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.sample-head small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.sample-price {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.sample-price .price {
+  font-family: var(--display);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.hero-sample .spark {
+  width: 100%;
+  height: auto;
+}
+.landing-section h2 {
+  font-size: 24px;
+  margin-bottom: 16px;
+}
+.feature-grid {
+  display: grid;
+  gap: 12px;
+}
+.feature h3 {
+  font-size: 17px;
+  margin: 8px 0 6px;
+}
+.feature p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.feature-icon {
+  font-size: 26px;
+}
+.how {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: how;
+  display: grid;
+  gap: 12px;
+}
+.how li {
+  counter-increment: how;
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 14px;
+  align-items: center;
+  font-size: 16px;
+}
+.how li::before {
+  content: counter(how);
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 14px;
+}
+.store-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.landing-final {
+  padding: 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.landing-final h2 {
+  margin: 0;
+}
+.landing-final .row {
+  justify-content: center;
+  margin-top: 14px;
+}
+.landing-foot {
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+@media (min-width: 720px) {
+  .hero {
+    grid-template-columns: 1.25fr 1fr;
+    gap: 40px;
+    padding: 24px 0 8px;
+  }
+  .feature-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+@media (min-width: 480px) and (max-width: 719px) {
+  .feature-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
 /* ---- progress ---- */
 .progress {
   display: grid;
