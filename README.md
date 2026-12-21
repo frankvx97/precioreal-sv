@@ -105,3 +105,23 @@ netlify dev               # app + funciones en local (Identity se usa a través 
 ```
 
 Producción se publica desde GitHub (ver «Deploy»).
+
+## Usarlo en otro país (fork)
+
+La app está hecha para tiendas de El Salvador, pero el resto (cuentas, historial, alertas, gráficas, Internet Archive) no depende del país. Para montar tu propia versión:
+
+1. **Haz un fork** y crea un proyecto en Netlify enlazado a tu fork. Activa Identity con registro solo por invitación (ver «Cuentas y límites»).
+2. **Deploy:** agrega en tu fork los secrets `NETLIFY_AUTH_TOKEN` y `NETLIFY_SITE_ID` de tu propio proyecto (ver «Deploy»), o conecta el repo desde Netlify y borra `.github/workflows/ci-deploy.yml`. Cambia la URL de `environment.url` en ese archivo por la tuya.
+3. **Tiendas que se leen al guardar un enlace:** `server/stores/index.ts`. Cada tienda es un adaptador con sus dominios (`hosts`) y cómo leer el precio. Muchas tiendas funcionan sin adaptador gracias al lector genérico (JSON-LD, Open Graph o microdatos); empieza probando con «Otra tienda». Si tu tienda usa VTEX o Magento, copia el adaptador de Siman/Walmart (`server/stores/vtex.ts`) o el de Curacao/Tropigas. PriceSmart filtra por los clubes de El Salvador en `SV_CLUBS` (`server/stores/pricesmart.ts`).
+4. **Búsqueda en otras tiendas al agregar:** `server/search/providers/` y la lista `SV_PROVIDERS` en `server/search/index.ts`. Quita las salvadoreñas y agrega las tuyas, o deja la lista vacía. Las de EE.UU. (`US_PROVIDERS`) sirven en cualquier país como referencia.
+5. **Moneda:** todo asume dólares (USD). Los precios se formatean con `$` en `shared/alerts.ts` y `shared/analysis.ts`, y `server/stores/index.ts` rechaza monedas de la región que no sean USD. Si tu país usa otra moneda, cambia esas partes.
+6. **Teléfonos de WhatsApp:** el prefijo `+503` y los números de 8 dígitos están en `shared/manual.ts`, `shared/flyer.ts` (lectura de afiches) y el valor inicial del teléfono en Ajustes (`src/views/Settings.tsx`).
+7. **Idioma de las peticiones:** `Accept-Language` en `server/http.ts` y `locale=es-SV` en algunas búsquedas.
+8. **Comparadores locales:** los enlaces a comparadores salvadoreños (Qué precio tiene, Joolia) están en `shared/model.ts` y no aplican fuera de El Salvador.
+9. **Tests:** `tests/fixtures/` tiene páginas guardadas de tiendas salvadoreñas; si quitas una tienda, quita también su test.
+
+Corre `pnpm test` y `npx tsx scripts/probe.ts` (ajústalo con enlaces de tus tiendas) antes de publicar.
+
+## Licencia
+
+[MIT](LICENSE.md).
